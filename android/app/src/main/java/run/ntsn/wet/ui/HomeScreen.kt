@@ -66,7 +66,7 @@ fun HomeScreen(
         if (uris.isNotEmpty() && targetId != null) {
             scope.launch {
                 val res = WetController.sendUris(context, targetId, uris)
-                res.onFailure { snackbarHostState.showSnackbar(it.message ?: "Transfer failed") }
+                res.onFailure { snackbarHostState.showSnackbar(it.message ?: "transfer failed") }
             }
         }
     }
@@ -79,7 +79,7 @@ fun HomeScreen(
         if (uris.isNotEmpty() && targetId != null) {
             scope.launch {
                 val res = WetController.sendUris(context, targetId, uris)
-                res.onFailure { snackbarHostState.showSnackbar(it.message ?: "Transfer failed") }
+                res.onFailure { snackbarHostState.showSnackbar(it.message ?: "transfer failed") }
             }
         }
     }
@@ -92,7 +92,7 @@ fun HomeScreen(
         if (treeUri != null && targetId != null) {
             scope.launch {
                 val res = WetController.sendFolderTree(context, targetId, treeUri)
-                res.onFailure { snackbarHostState.showSnackbar(it.message ?: "Transfer failed") }
+                res.onFailure { snackbarHostState.showSnackbar(it.message ?: "transfer failed") }
             }
         }
     }
@@ -146,7 +146,7 @@ fun HomeScreen(
                             .background(if (onlineDevices.isNotEmpty()) palette.ok else palette.inkMuted)
                     )
                     Text(
-                        text = if (onlineDevices.isNotEmpty()) "${onlineDevices.size} online" else "Ready",
+                        text = if (onlineDevices.isNotEmpty()) "${onlineDevices.size} online" else "ready",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.inkSecondary,
                         letterSpacing = 0.sp,
@@ -158,14 +158,14 @@ fun HomeScreen(
                 IconButton(onClick = { WetController.probeNow() }) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Scan Wi-Fi",
+                        contentDescription = "scan wi-fi",
                         tint = palette.inkSecondary,
                     )
                 }
                 IconButton(onClick = { showSettings = true }) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = "settings",
                         tint = palette.inkSecondary,
                     )
                 }
@@ -195,7 +195,7 @@ fun HomeScreen(
                     onPickPhotos = {
                         if (activeTarget == null) {
                             WetController.probeNow()
-                            scope.launch { snackbarHostState.showSnackbar("Waiting for a device on Wi-Fi") }
+                            scope.launch { snackbarHostState.showSnackbar("waiting for a device on wi-fi") }
                         } else {
                             photoPicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
@@ -205,7 +205,7 @@ fun HomeScreen(
                     onPickFiles = {
                         if (activeTarget == null) {
                             WetController.probeNow()
-                            scope.launch { snackbarHostState.showSnackbar("Waiting for a device on Wi-Fi") }
+                            scope.launch { snackbarHostState.showSnackbar("waiting for a device on wi-fi") }
                         } else {
                             filePicker.launch(arrayOf("*/*"))
                         }
@@ -213,7 +213,7 @@ fun HomeScreen(
                     onPickFolder = {
                         if (activeTarget == null) {
                             WetController.probeNow()
-                            scope.launch { snackbarHostState.showSnackbar("Waiting for a device on Wi-Fi") }
+                            scope.launch { snackbarHostState.showSnackbar("waiting for a device on wi-fi") }
                         } else {
                             folderPicker.launch(null)
                         }
@@ -224,7 +224,7 @@ fun HomeScreen(
             // 3. Devices on Wi-Fi
             item {
                 Text(
-                    text = "DEVICES ON WI-FI",
+                    text = "devices on wi-fi",
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.inkMuted,
                     modifier = Modifier.padding(top = 4.dp),
@@ -243,12 +243,12 @@ fun HomeScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Listening on local Wi-Fi",
+                                text = "listening on local wi-fi",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.ink,
                             )
                             Text(
-                                text = "Open wet on your computer to connect automatically. Discoverable as ${snapshot.deviceName}.",
+                                text = "open wet on your computer to connect automatically. discoverable as ${snapshot.deviceName}.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.inkSecondary,
                             )
@@ -285,14 +285,14 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "TRANSFERS",
+                            text = "transfers",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkMuted,
                             modifier = Modifier.weight(1f),
                         )
                         if (snapshot.transfers.any { !it.isActive }) {
                             TextButton(onClick = { WetController.clearFinishedTransfers() }) {
-                                Text("Clear", color = palette.inkSecondary, fontSize = 12.sp)
+                                Text("clear", color = palette.inkSecondary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -309,7 +309,7 @@ fun HomeScreen(
             item {
                 val label = StorageHelper.getDestinationLabel(context, snapshot.destinationDir)
                 Text(
-                    text = "Incoming files save automatically to $label",
+                    text = "incoming files save automatically to $label",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.inkMuted,
                     modifier = Modifier.padding(top = 6.dp),
@@ -373,11 +373,11 @@ private fun SendHeroCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (isPreparing) {
-                        "Preparing files…"
+                        "preparing files…"
                     } else if (target != null) {
-                        "Send to ${target.name}"
+                        "send to ${target.name}"
                     } else {
-                        "Send over Wi-Fi"
+                        "send over wi-fi"
                     },
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.ink,
@@ -386,9 +386,9 @@ private fun SendHeroCard(
                 )
                 Text(
                     text = if (target != null) {
-                        "Pick photos, files, or an entire folder"
+                        "pick photos, files, or an entire folder"
                     } else {
-                        "Waiting for a device on your local network"
+                        "waiting for a device on your local network"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.inkSecondary,
@@ -415,7 +415,7 @@ private fun SendHeroCard(
             ) {
                 Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Photos", fontSize = 13.sp, maxLines = 1)
+                Text("photos", fontSize = 13.sp, maxLines = 1)
             }
 
             OutlinedButton(
@@ -430,7 +430,7 @@ private fun SendHeroCard(
             ) {
                 Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, null, Modifier.size(16.dp), tint = palette.ink)
                 Spacer(Modifier.width(6.dp))
-                Text("Files", fontSize = 13.sp, color = palette.ink, maxLines = 1)
+                Text("files", fontSize = 13.sp, color = palette.ink, maxLines = 1)
             }
 
             OutlinedButton(
@@ -445,7 +445,7 @@ private fun SendHeroCard(
             ) {
                 Icon(Icons.Outlined.Folder, null, Modifier.size(16.dp), tint = palette.ink)
                 Spacer(Modifier.width(6.dp))
-                Text("Folder", fontSize = 13.sp, color = palette.ink, maxLines = 1)
+                Text("folder", fontSize = 13.sp, color = palette.ink, maxLines = 1)
             }
         }
     }
@@ -467,7 +467,7 @@ fun TrustPromptCard(prompt: TrustPromptView) {
             text = if (prompt.incoming) {
                 "${prompt.name} wants to connect"
             } else {
-                "Waiting for ${prompt.name} to approve"
+                "waiting for ${prompt.name} to approve"
             },
             style = MaterialTheme.typography.titleMedium,
             color = palette.ink,
@@ -490,7 +490,7 @@ fun TrustPromptCard(prompt: TrustPromptView) {
                     shape = RoundedCornerShape(9.dp),
                     border = BorderStroke(1.dp, palette.borderStrong),
                 ) {
-                    Text("Decline", color = palette.ink)
+                    Text("decline", color = palette.ink)
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
@@ -501,7 +501,7 @@ fun TrustPromptCard(prompt: TrustPromptView) {
                         contentColor = palette.prominentInk,
                     ),
                 ) {
-                    Text("Trust")
+                    Text("trust")
                 }
             }
         }
@@ -567,10 +567,10 @@ fun DeviceRowCard(
             }
             Text(
                 text = when {
-                    !device.online -> "Offline"
-                    device.preferred -> "Preferred · automatic transfers"
-                    device.trusted -> "Trusted · ready"
-                    else -> "Nearby on Wi-Fi"
+                    !device.online -> "offline"
+                    device.preferred -> "preferred · automatic transfers"
+                    device.trusted -> "trusted · ready"
+                    else -> "nearby on wi-fi"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.inkSecondary,
@@ -581,7 +581,7 @@ fun DeviceRowCard(
             IconButton(onClick = onTogglePreferred) {
                 Icon(
                     imageVector = if (device.preferred) Icons.Rounded.Star else Icons.Outlined.StarOutline,
-                    contentDescription = "Preferred device",
+                    contentDescription = "preferred device",
                     tint = if (device.preferred) palette.accent else palette.inkMuted,
                 )
             }
@@ -592,7 +592,7 @@ fun DeviceRowCard(
                 border = BorderStroke(1.dp, palette.borderStrong),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                Text("Trust", color = palette.ink, fontSize = 13.sp)
+                Text("trust", color = palette.ink, fontSize = 13.sp)
             }
         }
     }
@@ -625,15 +625,15 @@ fun TransferCard(
             )
             val title = when (transfer.status) {
                 "done" -> {
-                    val verb = if (transfer.direction == "send") "Sent" else "Received"
+                    val verb = if (transfer.direction == "send") "sent" else "received"
                     val prep = if (transfer.direction == "send") "to" else "from"
                     "$verb ${Formatters.fileCount(transfer.totalFiles.coerceAtLeast(transfer.filesDone))} $prep ${transfer.peerName}"
                 }
-                "waiting_trust" -> "Waiting for ${transfer.peerName} to trust…"
-                "cancelled" -> "Cancelled · ${transfer.peerName}"
-                "error" -> "Failed · ${transfer.peerName}"
+                "waiting_trust" -> "waiting for ${transfer.peerName} to trust…"
+                "cancelled" -> "cancelled · ${transfer.peerName}"
+                "error" -> "failed · ${transfer.peerName}"
                 else -> {
-                    val verb = if (transfer.direction == "send") "Sending to" else "Receiving from"
+                    val verb = if (transfer.direction == "send") "sending to" else "receiving from"
                     "$verb ${transfer.peerName}"
                 }
             }
@@ -703,7 +703,7 @@ fun TransferCard(
                     Formatters.bytes(transfer.totalBytes)
                 }
                 "error" -> transfer.error
-                else -> "Cancelled"
+                else -> "cancelled"
             }
             Text(
                 text = detail,
@@ -754,7 +754,7 @@ private fun SettingsBottomSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Settings",
+                text = "settings",
                 style = MaterialTheme.typography.titleLarge,
                 color = palette.ink,
             )
@@ -767,7 +767,7 @@ private fun SettingsBottomSheet(
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
-                    label = { Text("Device name") },
+                    label = { Text("device name") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
@@ -782,7 +782,7 @@ private fun SettingsBottomSheet(
                         contentColor = palette.prominentInk,
                     ),
                 ) {
-                    Text("Save")
+                    Text("save")
                 }
             }
 
@@ -792,7 +792,7 @@ private fun SettingsBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Incoming folder", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                    Text("incoming folder", style = MaterialTheme.typography.titleMedium, color = palette.ink)
                     Text(destLabel, style = MaterialTheme.typography.bodyMedium, color = palette.inkSecondary)
                 }
                 OutlinedButton(
@@ -800,15 +800,15 @@ private fun SettingsBottomSheet(
                     shape = RoundedCornerShape(9.dp),
                     border = BorderStroke(1.dp, palette.borderStrong),
                 ) {
-                    Text("Change", color = palette.ink)
+                    Text("change", color = palette.ink)
                 }
             }
 
             // Appearance selector
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                Text("appearance", style = MaterialTheme.typography.titleMedium, color = palette.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
+                    listOf("system" to "system", "light" to "light", "dark" to "dark").forEach { (id, label) ->
                         val active = snapshot.settings.theme == id
                         FilterChip(
                             selected = active,
@@ -825,8 +825,8 @@ private fun SettingsBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Transfer notifications", style = MaterialTheme.typography.titleMedium, color = palette.ink)
-                    Text("Notify when files finish arriving", style = MaterialTheme.typography.bodyMedium, color = palette.inkSecondary)
+                    Text("transfer notifications", style = MaterialTheme.typography.titleMedium, color = palette.ink)
+                    Text("notify when files finish arriving", style = MaterialTheme.typography.bodyMedium, color = palette.inkSecondary)
                 }
                 Switch(
                     checked = snapshot.settings.notifyTransfers,
@@ -840,7 +840,7 @@ private fun SettingsBottomSheet(
             val trusted = snapshot.devices.filter { it.trusted }
             if (trusted.isNotEmpty()) {
                 HorizontalDivider(color = palette.border)
-                Text("TRUSTED DEVICES", style = MaterialTheme.typography.labelSmall, color = palette.inkMuted)
+                Text("trusted devices", style = MaterialTheme.typography.labelSmall, color = palette.inkMuted)
                 trusted.forEach { dev ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -853,7 +853,7 @@ private fun SettingsBottomSheet(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { WetController.forgetDevice(dev.id) }) {
-                            Text("Forget", color = palette.danger)
+                            Text("forget", color = palette.danger)
                         }
                     }
                 }

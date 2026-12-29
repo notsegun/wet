@@ -24,7 +24,6 @@ fn load_embedded_tray_icon() -> Vec<Icon> {
     };
     let rgba = img.to_rgba8();
     let (width, height) = rgba.dimensions();
-    // StatusNotifierItem expects ARGB32 network byte order (big-endian: A, R, G, B).
     let mut argb = Vec::with_capacity((width * height * 4) as usize);
     for px in rgba.pixels() {
         argb.push(px[3]);
@@ -58,9 +57,9 @@ impl Tray for WetTray {
         let desc = if snap.active_transfers > 0 {
             format!("{} active transfer(s)", snap.active_transfers)
         } else if online > 0 {
-            format!("Ready · {online} device(s) on Wi-Fi")
+            format!("ready · {online} device(s) on wi-fi")
         } else {
-            format!("Discoverable as {}", snap.device_name)
+            format!("discoverable as {}", snap.device_name)
         };
         ksni::ToolTip {
             title: "wet".into(),
@@ -76,10 +75,10 @@ impl Tray for WetTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let snap = self.engine.snapshot();
-        let status_label = format!("Save to {}", crate::format::short_path(&snap.destination_dir));
+        let status_label = format!("save to {}", crate::format::short_path(&snap.destination_dir));
         vec![
             MenuItem::Standard(StandardItem {
-                label: "Open wet".into(),
+                label: "open wet".into(),
                 activate: Box::new(|this: &mut Self, _| {
                     let _ = this.tx.send(TrayAction::ShowWindow);
                 }),
@@ -94,7 +93,7 @@ impl Tray for WetTray {
             }),
             MenuItem::Separator,
             MenuItem::Standard(StandardItem {
-                label: "Quit wet".into(),
+                label: "quit wet".into(),
                 activate: Box::new(|this: &mut Self, _| {
                     let _ = this.tx.send(TrayAction::Quit);
                 }),

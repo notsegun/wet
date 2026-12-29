@@ -4,13 +4,13 @@ pub fn format_bytes(bytes: u64) -> String {
     const GB: f64 = MB * 1024.0;
     let b = bytes as f64;
     if b >= GB {
-        format!("{:.2} GB", b / GB)
+        format!("{:.2} gb", b / GB)
     } else if b >= MB {
-        format!("{:.1} MB", b / MB)
+        format!("{:.1} mb", b / MB)
     } else if b >= KB {
-        format!("{:.0} KB", b / KB)
+        format!("{:.0} kb", b / KB)
     } else {
-        format!("{bytes} B")
+        format!("{bytes} b")
     }
 }
 

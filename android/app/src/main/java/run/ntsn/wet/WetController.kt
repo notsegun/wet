@@ -55,7 +55,7 @@ object WetController {
         }
 
         val dataDir = File(appCtx.filesDir, "wet").apply { mkdirs() }
-        val deviceName = Build.MODEL?.trim().takeIf { !it.isNullOrBlank() } ?: "Android"
+        val deviceName = Build.MODEL?.trim().takeIf { !it.isNullOrBlank() } ?: "android"
         val destDir = StorageHelper.defaultDestinationDir(appCtx)
 
         val ptr = WetNative.nativeStart(
@@ -149,7 +149,7 @@ object WetController {
     }
 
     suspend fun sendUris(context: Context, deviceId: String, uris: List<Uri>): Result<String> {
-        if (uris.isEmpty()) return Result.failure(IllegalArgumentException("No files selected"))
+        if (uris.isEmpty()) return Result.failure(IllegalArgumentException("no files selected"))
         ensureStarted(context)
         WetService.start(context)
         _isPreparingSend.value = true
@@ -159,7 +159,7 @@ object WetController {
             }
             if (batch.paths.isEmpty()) {
                 batch.stagingDir?.deleteRecursively()
-                return Result.failure(IllegalStateException("Could not read selected files"))
+                return Result.failure(IllegalStateException("could not read selected files"))
             }
             sendStagedBatch(deviceId, batch)
         } finally {
@@ -177,7 +177,7 @@ object WetController {
             }
             if (batch.paths.isEmpty()) {
                 batch.stagingDir?.deleteRecursively()
-                return Result.failure(IllegalStateException("Folder is empty or unreadable"))
+                return Result.failure(IllegalStateException("folder is empty or unreadable"))
             }
             sendStagedBatch(deviceId, batch)
         } finally {
@@ -190,7 +190,7 @@ object WetController {
             val ptr = handle.get()
             if (ptr == 0L) {
                 batch.stagingDir?.deleteRecursively()
-                return@withContext Result.failure(IllegalStateException("Engine not running"))
+                return@withContext Result.failure(IllegalStateException("engine not running"))
             }
             val raw = WetNative.nativeSendPaths(ptr, deviceId, gson.toJson(batch.paths))
             val type = object : TypeToken<NativeEnvelope<String>>() {}.type
@@ -201,7 +201,7 @@ object WetController {
                 Result.success(env.data)
             } else {
                 batch.stagingDir?.deleteRecursively()
-                Result.failure(IllegalStateException(env?.error ?: "Could not start transfer"))
+                Result.failure(IllegalStateException(env?.error ?: "could not start transfer"))
             }
         }
 
@@ -276,19 +276,19 @@ object WetController {
     fun ensureNotificationChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SERVICE, "Background discovery", NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(CHANNEL_SERVICE, "background discovery", NotificationManager.IMPORTANCE_MIN)
                 .apply {
-                    description = "Keeps wet discoverable on Wi-Fi"
+                    description = "keeps wet discoverable on wi-fi"
                     setShowBadge(false)
                 }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_TRANSFERS, "Transfers", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "Completed file transfers" }
+            NotificationChannel(CHANNEL_TRANSFERS, "transfers", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "completed file transfers" }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_TRUST, "Connection requests", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "One-time device trust prompts" }
+            NotificationChannel(CHANNEL_TRUST, "connection requests", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "one-time device trust prompts" }
         )
     }
 
@@ -306,9 +306,9 @@ object WetController {
         if (tx.status != "done" && tx.status != "error") return
 
         val title = when {
-            tx.status == "error" -> "Transfer failed"
-            tx.direction == "receive" -> "Received ${Formatters.fileCount(tx.filesDone.coerceAtLeast(1))} from ${tx.peerName}"
-            else -> "Sent ${Formatters.fileCount(tx.filesDone.coerceAtLeast(1))} to ${tx.peerName}"
+            tx.status == "error" -> "transfer failed"
+            tx.direction == "receive" -> "received ${Formatters.fileCount(tx.filesDone.coerceAtLeast(1))} from ${tx.peerName}"
+            else -> "sent ${Formatters.fileCount(tx.filesDone.coerceAtLeast(1))} to ${tx.peerName}"
         }
         val body = if (tx.status == "error") {
             tx.error
@@ -351,7 +351,7 @@ object WetController {
         val notif = NotificationCompat.Builder(context, CHANNEL_TRUST)
             .setSmallIcon(R.drawable.ic_stat_wet)
             .setContentTitle("${prompt.name} wants to connect")
-            .setContentText("Code ${prompt.code} · Tap to trust")
+            .setContentText("code ${prompt.code} · tap to trust")
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

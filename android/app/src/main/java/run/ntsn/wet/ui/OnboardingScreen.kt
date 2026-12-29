@@ -125,23 +125,23 @@ fun OnboardingScreen(
         }
 
         Text(
-            text = "Fast, private file transfers over your Wi-Fi. Set up once and share directly from your gallery or any app.",
+            text = "fast, private wireless file transfer over your local wi-fi. set up once and share directly from your gallery or any app.",
             style = MaterialTheme.typography.bodyLarge,
             color = palette.inkSecondary,
         )
 
         Spacer(Modifier.height(4.dp))
 
-        // Storage permission card first so public Downloads/wet writes directly at full speed
+        // Storage permission card first so public downloads/wet writes directly at full speed
         SetupCard(
             icon = Icons.Outlined.SdStorage,
-            title = "Storage access",
+            title = "storage access",
             subtitle = if (hasStorage) {
-                "Granted · saves directly at full Wi-Fi speed"
+                "granted · saves directly at full wi-fi speed"
             } else {
-                "Allows wet to save incoming files directly into Downloads/wet without extra copies"
+                "allows wet to save incoming files directly into downloads/wet without extra copies"
             },
-            actionLabel = if (hasStorage) "Granted" else "Allow",
+            actionLabel = if (hasStorage) "granted" else "allow",
             completed = hasStorage,
             onAction = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -159,9 +159,9 @@ fun OnboardingScreen(
         // Destination folder card
         SetupCard(
             icon = Icons.Outlined.Folder,
-            title = "Incoming folder",
-            subtitle = "Files sent to this phone save automatically to $destLabel",
-            actionLabel = "Change",
+            title = "incoming folder",
+            subtitle = "files sent to this phone save automatically to $destLabel",
+            actionLabel = "change",
             completed = true,
             onAction = { folderLauncher.launch(null) },
         )
@@ -169,13 +169,13 @@ fun OnboardingScreen(
         // Notification permission card
         SetupCard(
             icon = Icons.Outlined.Notifications,
-            title = "Notifications",
+            title = "notifications",
             subtitle = if (hasNotif) {
-                "Enabled · alerts when files arrive or a device connects"
+                "enabled · alerts when files arrive or a device connects"
             } else {
-                "Shows transfer completion and keeps background discovery reliable"
+                "shows transfer completion and keeps background discovery reliable"
             },
-            actionLabel = if (hasNotif) "Allowed" else "Allow",
+            actionLabel = if (hasNotif) "allowed" else "allow",
             completed = hasNotif,
             onAction = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -187,13 +187,13 @@ fun OnboardingScreen(
         // Optional background reliability card
         SetupCard(
             icon = Icons.Outlined.BatteryChargingFull,
-            title = "Background transfers",
+            title = "background transfers",
             subtitle = if (hasBattery) {
-                "Unrestricted · receives files even with the screen off"
+                "unrestricted · receives files even with the screen off"
             } else {
-                "Optional · prevents Android from pausing large transfers"
+                "optional · prevents android from pausing large transfers"
             },
-            actionLabel = if (hasBattery) "Ready" else "Allow",
+            actionLabel = if (hasBattery) "ready" else "allow",
             completed = hasBattery,
             onAction = {
                 runCatching {
@@ -224,7 +224,7 @@ fun OnboardingScreen(
             ),
         ) {
             Text(
-                text = "Start using wet",
+                text = "start using wet",
                 style = MaterialTheme.typography.labelLarge,
             )
         }

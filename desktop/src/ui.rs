@@ -74,17 +74,17 @@ impl WetWindow {
         brand_box.append(&dot);
         header.pack_start(&brand_box);
 
-        let status_pill = gtk::Label::new(Some("Ready"));
+        let status_pill = gtk::Label::new(Some("ready"));
         status_pill.add_css_class("wet-status-pill");
         header.pack_end(&status_pill);
 
         let settings_btn = gtk::Button::from_icon_name("emblem-system-symbolic");
-        settings_btn.set_tooltip_text(Some("Settings"));
+        settings_btn.set_tooltip_text(Some("settings"));
         settings_btn.add_css_class("flat");
         header.pack_end(&settings_btn);
 
         let refresh_btn = gtk::Button::from_icon_name("view-refresh-symbolic");
-        refresh_btn.set_tooltip_text(Some("Scan Wi-Fi for devices"));
+        refresh_btn.set_tooltip_text(Some("scan wi-fi for devices"));
         refresh_btn.add_css_class("flat");
         header.pack_end(&refresh_btn);
 
@@ -102,7 +102,7 @@ impl WetWindow {
 
         // 2. Devices strip
         let devices_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let dev_label = gtk::Label::new(Some("DEVICES ON WI-FI"));
+        let dev_label = gtk::Label::new(Some("devices on wi-fi"));
         dev_label.add_css_class("wet-section-label");
         dev_label.set_halign(gtk::Align::Start);
         dev_label.set_hexpand(true);
@@ -142,12 +142,12 @@ impl WetWindow {
         glyph_icon.set_vexpand(true);
         glyph_box.append(&glyph_icon);
 
-        let drop_title = gtk::Label::new(Some("Drop files or folders"));
+        let drop_title = gtk::Label::new(Some("drop files or folders"));
         drop_title.add_css_class("wet-drop-title");
         drop_title.set_wrap(true);
         drop_title.set_justify(gtk::Justification::Center);
 
-        let drop_subtitle = gtk::Label::new(Some("Click anywhere here to browse"));
+        let drop_subtitle = gtk::Label::new(Some("click anywhere here to browse"));
         drop_subtitle.add_css_class("wet-drop-subtitle");
         drop_subtitle.set_wrap(true);
         drop_subtitle.set_justify(gtk::Justification::Center);
@@ -156,10 +156,10 @@ impl WetWindow {
         pick_btns.set_halign(gtk::Align::Center);
         pick_btns.set_margin_top(6);
 
-        let choose_files_btn = gtk::Button::with_label("Choose files");
+        let choose_files_btn = gtk::Button::with_label("choose files");
         choose_files_btn.add_css_class("wet-primary");
 
-        let choose_folder_btn = gtk::Button::with_label("Choose folder");
+        let choose_folder_btn = gtk::Button::with_label("choose folder");
         choose_folder_btn.add_css_class("wet-secondary");
 
         pick_btns.append(&choose_files_btn);
@@ -177,11 +177,11 @@ impl WetWindow {
         transfers_section.set_visible(false);
 
         let tx_hdr = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let tx_lbl = gtk::Label::new(Some("TRANSFERS"));
+        let tx_lbl = gtk::Label::new(Some("transfers"));
         tx_lbl.add_css_class("wet-section-label");
         tx_lbl.set_hexpand(true);
         tx_lbl.set_halign(gtk::Align::Start);
-        let clear_btn = gtk::Button::with_label("Clear");
+        let clear_btn = gtk::Button::with_label("clear");
         clear_btn.add_css_class("flat");
         clear_btn.add_css_class("wet-muted");
         tx_hdr.append(&tx_lbl);
@@ -202,11 +202,11 @@ impl WetWindow {
         // Subtle footer bar showing configured destination folder
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         footer.add_css_class("wet-footer-bar");
-        let dest_lbl = gtk::Label::new(Some("Saving incoming files to"));
+        let dest_lbl = gtk::Label::new(Some("saving incoming files to"));
         dest_lbl.add_css_class("wet-muted");
         let footer_dest_btn = gtk::Button::with_label(&short_path(&initial.destination_dir));
         footer_dest_btn.add_css_class("flat");
-        footer_dest_btn.set_tooltip_text(Some("Open destination folder"));
+        footer_dest_btn.set_tooltip_text(Some("open destination folder"));
         footer.append(&dest_lbl);
         footer.append(&footer_dest_btn);
 
@@ -275,7 +275,7 @@ impl WetWindow {
             let ui = self.clone();
             refresh_btn.connect_clicked(move |_| {
                 ui.engine.probe_now();
-                ui.show_toast("Scanning local Wi-Fi…");
+                ui.show_toast("scanning local wi-fi…");
             });
         }
 
@@ -384,7 +384,7 @@ impl WetWindow {
                 if snap.settings.notify_transfers {
                     let _ = notify_rust::Notification::new()
                         .summary(&format!("{} wants to connect", prompt.name))
-                        .body(&format!("Verification code: {}", prompt.code))
+                        .body(&format!("verification code: {}", prompt.code))
                         .appname("wet")
                         .show();
                 }
@@ -395,7 +395,7 @@ impl WetWindow {
                 if snap.settings.notify_transfers {
                     if transfer.status == "done" && transfer.direction == "receive" {
                         let summary = format!(
-                            "Received {} from {}",
+                            "received {} from {}",
                             plural_files(transfer.files_done),
                             transfer.peer_name
                         );
@@ -410,7 +410,7 @@ impl WetWindow {
                             .appname("wet")
                             .show();
                     } else if transfer.status == "error" {
-                        self.show_toast(&format!("Transfer failed: {}", transfer.error));
+                        self.show_toast(&format!("transfer failed: {}", transfer.error));
                     }
                 }
             }
@@ -441,27 +441,27 @@ impl WetWindow {
     fn initiate_send(&self, paths: Vec<String>) {
         let snap = self.engine.snapshot();
         let Some(target) = self.resolve_target_device(&snap) else {
-            self.show_toast("No device online on Wi-Fi yet");
+            self.show_toast("no device online on wi-fi yet");
             self.engine.probe_now();
             return;
         };
         match self.engine.send_paths(&target.id, paths) {
             Ok(_) => {
                 if target.trusted {
-                    self.show_toast(&format!("Sending to {}…", target.name));
+                    self.show_toast(&format!("sending to {}…", target.name));
                 } else {
-                    self.show_toast(&format!("Approve on {} to start transfer", target.name));
+                    self.show_toast(&format!("approve on {} to start transfer", target.name));
                 }
             }
             Err(e) => {
-                self.show_toast(&format!("Could not send: {e}"));
+                self.show_toast(&format!("could not send: {e}"));
             }
         }
     }
 
     fn open_file_picker(self: &Rc<Self>) {
         let dialog = gtk::FileDialog::builder()
-            .title("Send files")
+            .title("send files")
             .modal(true)
             .build();
         let ui = self.clone();
@@ -486,7 +486,7 @@ impl WetWindow {
 
     fn open_folder_picker(self: &Rc<Self>) {
         let dialog = gtk::FileDialog::builder()
-            .title("Send folder")
+            .title("send folder")
             .modal(true)
             .build();
         let ui = self.clone();
@@ -538,7 +538,7 @@ impl WetWindow {
         clear_box(&self.devices_box);
         if snap.devices.is_empty() {
             let empty = gtk::Label::new(Some(&format!(
-                "Listening on Wi-Fi as {} · open wet on your phone to connect",
+                "listening on wi-fi as {} · open wet on your phone to connect",
                 snap.device_name
             )));
             empty.add_css_class("wet-muted");
@@ -573,29 +573,29 @@ impl WetWindow {
         match (dragging, target) {
             (true, Some(dev)) => {
                 self.drop_title
-                    .set_text(&format!("Release to send to {}", dev.name));
-                self.drop_subtitle.set_text("Transfer begins immediately");
+                    .set_text(&format!("release to send to {}", dev.name));
+                self.drop_subtitle.set_text("transfer begins immediately");
             }
             (true, None) => {
-                self.drop_title.set_text("No connected device yet");
+                self.drop_title.set_text("no connected device yet");
                 self.drop_subtitle
-                    .set_text("Open wet on another device on the same Wi-Fi");
+                    .set_text("open wet on another device on the same wi-fi");
             }
             (false, Some(dev)) => {
-                self.drop_title.set_text("Drop files or folders");
+                self.drop_title.set_text("drop files or folders");
                 let suffix = if dev.preferred {
-                    format!("Instant transfer to {} (preferred)", dev.name)
+                    format!("instant transfer to {} (preferred)", dev.name)
                 } else if dev.trusted {
-                    format!("Sends straight to {}", dev.name)
+                    format!("sends straight to {}", dev.name)
                 } else {
-                    format!("Connect and send to {}", dev.name)
+                    format!("connect and send to {}", dev.name)
                 };
                 self.drop_subtitle.set_text(&suffix);
             }
             (false, None) => {
-                self.drop_title.set_text("Drop files or folders");
+                self.drop_title.set_text("drop files or folders");
                 self.drop_subtitle
-                    .set_text("Waiting for another wet device on your Wi-Fi");
+                    .set_text("waiting for another wet device on your wi-fi");
             }
         }
     }
@@ -645,9 +645,9 @@ impl WetWindow {
                 star_btn.add_css_class("wet-star-active");
             }
             star_btn.set_tooltip_text(Some(if dev.preferred {
-                "Preferred device (click to clear)"
+                "preferred device (click to clear)"
             } else {
-                "Set as preferred device"
+                "set as preferred device"
             }));
             let engine = self.engine.clone();
             let dev_id = dev.id.clone();
@@ -657,7 +657,7 @@ impl WetWindow {
             });
             chip.append(&star_btn);
         } else if dev.online {
-            let trust_btn = gtk::Button::with_label("Trust");
+            let trust_btn = gtk::Button::with_label("trust");
             trust_btn.add_css_class("wet-secondary");
             let engine = self.engine.clone();
             let rt = self.rt.clone();
@@ -694,7 +694,7 @@ impl WetWindow {
         let title = if prompt.incoming {
             format!("{} wants to connect", prompt.name)
         } else {
-            format!("Waiting for {} to trust this device", prompt.name)
+            format!("waiting for {} to trust this device", prompt.name)
         };
         let title_lbl = gtk::Label::new(Some(&title));
         title_lbl.set_halign(gtk::Align::Start);
@@ -709,7 +709,7 @@ impl WetWindow {
         row.append(&code_lbl);
 
         if prompt.incoming {
-            let decline = gtk::Button::with_label("Decline");
+            let decline = gtk::Button::with_label("decline");
             decline.add_css_class("wet-secondary");
             let eng1 = self.engine.clone();
             let id1 = prompt.request_id.clone();
@@ -717,7 +717,7 @@ impl WetWindow {
                 let _ = eng1.respond_trust(&id1, false);
             });
 
-            let approve = gtk::Button::with_label("Trust");
+            let approve = gtk::Button::with_label("trust");
             approve.add_css_class("wet-primary");
             let eng2 = self.engine.clone();
             let id2 = prompt.request_id.clone();
@@ -749,15 +749,15 @@ impl WetWindow {
 
         let title_text = match tx.status.as_str() {
             "done" => {
-                let verb = if tx.direction == "send" { "Sent" } else { "Received" };
+                let verb = if tx.direction == "send" { "sent" } else { "received" };
                 let prep = if tx.direction == "send" { "to" } else { "from" };
                 format!("{verb} {} {prep} {}", plural_files(tx.total_files.max(tx.files_done)), tx.peer_name)
             }
-            "waiting_trust" => format!("Waiting for {} to trust…", tx.peer_name),
-            "cancelled" => format!("Cancelled · {}", tx.peer_name),
-            "error" => format!("Failed · {}", tx.peer_name),
+            "waiting_trust" => format!("waiting for {} to trust…", tx.peer_name),
+            "cancelled" => format!("cancelled · {}", tx.peer_name),
+            "error" => format!("failed · {}", tx.peer_name),
             _ => {
-                let verb = if tx.direction == "send" { "Sending to" } else { "Receiving from" };
+                let verb = if tx.direction == "send" { "sending to" } else { "receiving from" };
                 format!("{verb} {}", tx.peer_name)
             }
         };
@@ -774,7 +774,7 @@ impl WetWindow {
         if active {
             let cancel_btn = gtk::Button::from_icon_name("process-stop-symbolic");
             cancel_btn.add_css_class("flat");
-            cancel_btn.set_tooltip_text(Some("Cancel transfer"));
+            cancel_btn.set_tooltip_text(Some("cancel transfer"));
             let eng = self.engine.clone();
             let id = tx.id.clone();
             cancel_btn.connect_clicked(move |_| {
@@ -782,7 +782,7 @@ impl WetWindow {
             });
             top.append(&cancel_btn);
         } else if tx.status == "done" && tx.direction == "receive" && !tx.destination_dir.is_empty() {
-            let open_btn = gtk::Button::with_label("Open");
+            let open_btn = gtk::Button::with_label("open");
             open_btn.add_css_class("wet-secondary");
             let dest = tx.destination_dir.clone();
             open_btn.connect_clicked(move |_| {
@@ -852,7 +852,7 @@ impl WetWindow {
                     }
                 }
                 "error" => tx.error.clone(),
-                _ => "Cancelled".into(),
+                _ => "cancelled".into(),
             };
             let detail_lbl = gtk::Label::new(Some(&detail));
             detail_lbl.set_halign(gtk::Align::Start);
@@ -873,15 +873,15 @@ impl WetWindow {
     fn open_settings(self: &Rc<Self>) {
         let snap = self.engine.snapshot();
         let dialog = adw::PreferencesDialog::builder()
-            .title("Settings")
+            .title("settings")
             .build();
         let page = adw::PreferencesPage::new();
 
         // General group
-        let general = adw::PreferencesGroup::builder().title("General").build();
+        let general = adw::PreferencesGroup::builder().title("general").build();
 
         let name_row = adw::EntryRow::builder()
-            .title("Device name")
+            .title("device name")
             .text(&snap.device_name)
             .show_apply_button(true)
             .build();
@@ -897,10 +897,10 @@ impl WetWindow {
         general.add(&name_row);
 
         let dest_row = adw::ActionRow::builder()
-            .title("Incoming folder")
+            .title("incoming folder")
             .subtitle(&short_path(&snap.destination_dir))
             .build();
-        let dest_btn = gtk::Button::with_label("Change");
+        let dest_btn = gtk::Button::with_label("change");
         dest_btn.set_valign(gtk::Align::Center);
         {
             let win = self.window.clone();
@@ -908,7 +908,7 @@ impl WetWindow {
             let row_weak = dest_row.downgrade();
             dest_btn.connect_clicked(move |_| {
                 let fd = gtk::FileDialog::builder()
-                    .title("Choose incoming folder")
+                    .title("choose incoming folder")
                     .modal(true)
                     .build();
                 let eng = engine.clone();
@@ -932,9 +932,9 @@ impl WetWindow {
         dest_row.add_suffix(&dest_btn);
         general.add(&dest_row);
 
-        let theme_model = gtk::StringList::new(&["System", "Light", "Dark"]);
+        let theme_model = gtk::StringList::new(&["system", "light", "dark"]);
         let theme_row = adw::ComboRow::builder()
-            .title("Appearance")
+            .title("appearance")
             .model(&theme_model)
             .selected(match snap.settings.theme.as_str() {
                 "light" => 1,
@@ -961,11 +961,11 @@ impl WetWindow {
         page.add(&general);
 
         // Background group
-        let bg_group = adw::PreferencesGroup::builder().title("Background").build();
+        let bg_group = adw::PreferencesGroup::builder().title("background").build();
 
         let bg_row = adw::SwitchRow::builder()
-            .title("Keep running in background")
-            .subtitle("Remain discoverable and receive files when the window is closed")
+            .title("keep running in background")
+            .subtitle("remain discoverable and receive files when the window is closed")
             .active(snap.settings.close_to_background)
             .build();
         {
@@ -980,8 +980,8 @@ impl WetWindow {
         bg_group.add(&bg_row);
 
         let login_row = adw::SwitchRow::builder()
-            .title("Start wet at login")
-            .subtitle("Launch quietly in the background when you sign in")
+            .title("start wet at login")
+            .subtitle("launch quietly in the background when you sign in")
             .active(snap.settings.launch_at_login)
             .build();
         {
@@ -998,7 +998,7 @@ impl WetWindow {
         bg_group.add(&login_row);
 
         let notify_row = adw::SwitchRow::builder()
-            .title("Transfer notifications")
+            .title("transfer notifications")
             .active(snap.settings.notify_transfers)
             .build();
         {
@@ -1017,18 +1017,18 @@ impl WetWindow {
         let trusted: Vec<DeviceView> = snap.devices.into_iter().filter(|d| d.trusted).collect();
         if !trusted.is_empty() {
             let peers_group = adw::PreferencesGroup::builder()
-                .title("Trusted devices")
+                .title("trusted devices")
                 .build();
             for dev in trusted {
                 let row = adw::ActionRow::builder()
                     .title(&dev.name)
                     .subtitle(if dev.preferred {
-                        "Preferred · automatic transfers enabled"
+                        "preferred · automatic transfers enabled"
                     } else {
-                        "Automatic transfers enabled"
+                        "automatic transfers enabled"
                     })
                     .build();
-                let forget = gtk::Button::with_label("Forget");
+                let forget = gtk::Button::with_label("forget");
                 forget.add_css_class("destructive-action");
                 forget.set_valign(gtk::Align::Center);
                 let eng = self.engine.clone();

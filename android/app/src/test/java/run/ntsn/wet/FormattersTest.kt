@@ -6,13 +6,13 @@ import org.junit.Test
 class FormattersTest {
     @Test
     fun formatsSizesAndSpeedsCleanly() {
-        assertEquals("0 B", Formatters.bytes(0))
-        assertEquals("512 B", Formatters.bytes(512))
-        assertEquals("10 KB", Formatters.bytes(10 * 1024))
-        assertEquals("2.5 MB", Formatters.bytes((2.5 * 1024 * 1024).toLong()))
-        assertEquals("1.50 GB", Formatters.bytes((1.5 * 1024 * 1024 * 1024).toLong()))
+        assertEquals("0 b", Formatters.bytes(0))
+        assertEquals("512 b", Formatters.bytes(512))
+        assertEquals("10 kb", Formatters.bytes(10 * 1024))
+        assertEquals("2.5 mb", Formatters.bytes((2.5 * 1024 * 1024).toLong()))
+        assertEquals("1.50 gb", Formatters.bytes((1.5 * 1024 * 1024 * 1024).toLong()))
         assertEquals("", Formatters.speed(0))
-        assertEquals("42.0 MB/s", Formatters.speed(42L * 1024 * 1024))
+        assertEquals("42.0 mb/s", Formatters.speed(42L * 1024 * 1024))
         assertEquals("1 file", Formatters.fileCount(1))
         assertEquals("12 files", Formatters.fileCount(12))
     }

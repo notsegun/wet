@@ -4,25 +4,25 @@ interface Env {
 }
 
 const RELEASE = {
-  version: "2.0.2",
-  published_at: "2026-12-28T20:32:00Z",
-  notes: "Vector adaptive Android icons (including round and monochrome) for system Settings and launchers.",
+  version: "2.0.3",
+  published_at: "2026-12-29T06:27:00Z",
+  notes: "consistent lowercase typography across web, fedora, and android.",
   assets: {
     android: {
-      filename: "wet-2.0.2.apk",
-      path: "/releases/wet-2.0.2.apk",
+      filename: "wet-2.0.3.apk",
+      path: "/releases/wet-2.0.3.apk",
       url: "https://wet.ntsn.run/download/android",
       size: 11796977,
-      sha256: "83c1ade2bba84a4970261d006b7d3034a2783273019d8fc0c56e3aa70d76fb6a",
+      sha256: "608a1a24c467c2b08abd1f90fa0e197d057c8405f7e58da0be1a70a73370a270",
       content_type: "application/vnd.android.package-archive",
     },
     linux: {
-      filename: "wet-linux-x86_64.tar.gz",
-      path: "/releases/wet-2.0.0-linux-x86_64.tar.gz",
+      filename: "wet-2.0.3-linux-x86_64.tar.gz",
+      path: "/releases/wet-2.0.3-linux-x86_64.tar.gz",
       url: "https://wet.ntsn.run/download/linux",
       install_script: "https://wet.ntsn.run/install.sh",
-      size: 4118391,
-      sha256: "39c2e0383e81f1fd53a4a04ed8ae17c7b4f4d215160352b827e9c2b36216125f",
+      size: 4118548,
+      sha256: "5924e8c29d6da496bdb4b2c40ae05db2c21e0966ae5b9d021d59e34481e53974",
       content_type: "application/gzip",
     },
   },

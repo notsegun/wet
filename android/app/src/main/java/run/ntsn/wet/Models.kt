@@ -119,10 +119,10 @@ object Formatters {
         val gb = mb * 1024.0
         val v = b.toDouble()
         return when {
-            v >= gb -> "%.2f GB".format(v / gb)
-            v >= mb -> "%.1f MB".format(v / mb)
-            v >= kb -> "%.0f KB".format(v / kb)
-            else -> "$b B"
+            v >= gb -> "%.2f gb".format(v / gb)
+            v >= mb -> "%.1f mb".format(v / mb)
+            v >= kb -> "%.0f kb".format(v / kb)
+            else -> "$b b"
         }
     }
 

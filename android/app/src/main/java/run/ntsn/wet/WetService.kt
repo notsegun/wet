@@ -49,11 +49,11 @@ class WetService : Service() {
         val notif = NotificationCompat.Builder(this, WetController.CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_stat_wet)
             .setContentTitle("wet is ready")
-            .setContentText("Discoverable on local Wi-Fi")
+            .setContentText("discoverable on local wi-fi")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openPi)
-            .addAction(0, "Stop", stopPi)
+            .addAction(0, "stop", stopPi)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

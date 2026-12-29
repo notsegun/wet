@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=wet
-GenericName=Wi-Fi File Transfer
-Comment=Fast, private wireless file transfer over local Wi-Fi
+GenericName=wi-fi file transfer
+Comment=fast, private wireless file transfer over your local wi-fi
 Exec=wet
 Icon=run.ntsn.wet
 Terminal=false

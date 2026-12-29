@@ -91,19 +91,19 @@ object StorageHelper {
             .getString(KEY_DEST_LABEL, null)
         if (!saved.isNullOrBlank()) return saved
         if (isInternalStagingPath(context, fallbackDir)) {
-            return "Downloads/wet"
+            return "downloads/wet"
         }
         val primary = Environment.getExternalStorageDirectory().absolutePath
         return if (fallbackDir.startsWith(primary)) {
             val rel = fallbackDir.removePrefix(primary).trimStart('/')
             when {
-                rel.equals("Download/wet", ignoreCase = true) -> "Downloads/wet"
-                rel.equals("Download", ignoreCase = true) -> "Downloads"
-                rel.isEmpty() -> "Internal storage"
-                else -> rel
+                rel.equals("Download/wet", ignoreCase = true) -> "downloads/wet"
+                rel.equals("Download", ignoreCase = true) -> "downloads"
+                rel.isEmpty() -> "internal storage"
+                else -> rel.lowercase()
             }
         } else {
-            "Downloads/wet"
+            "downloads/wet"
         }
     }
 
@@ -130,15 +130,16 @@ object StorageHelper {
         if (resolvedPath != null) {
             val primary = Environment.getExternalStorageDirectory().absolutePath
             if (resolvedPath.startsWith(primary)) {
-                return resolvedPath.removePrefix(primary).trimStart('/').ifEmpty { "Internal storage" }
+                return resolvedPath.removePrefix(primary).trimStart('/').ifEmpty { "internal storage" }.lowercase()
             }
-            return resolvedPath
+            return resolvedPath.lowercase()
         }
         return runCatching { DocumentsContract.getTreeDocumentId(uri) }
             .getOrNull()
             ?.substringAfter(":")
-            ?.ifBlank { "Selected folder" }
-            ?: "Selected folder"
+            ?.ifBlank { "selected folder" }
+            ?.lowercase()
+            ?: "selected folder"
     }
 
     /**

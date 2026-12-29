@@ -25,7 +25,7 @@ pub fn set_launch_at_login(enabled: bool) {
         "[Desktop Entry]\n\
          Type=Application\n\
          Name=wet\n\
-         Comment=Wi-Fi Environment Transfer\n\
+         Comment=fast, private wireless file transfer over your local wi-fi\n\
          Exec=\"{exe}\" --background\n\
          Icon=run.ntsn.wet\n\
          Terminal=false\n\

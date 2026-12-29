@@ -199,7 +199,7 @@ private fun ShareOverlaySheet(
 
                 if (activeTransferId == null) {
                     IconButton(onClick = { WetController.probeNow() }) {
-                        Icon(Icons.Outlined.Refresh, "Refresh", tint = palette.inkSecondary)
+                        Icon(Icons.Outlined.Refresh, "refresh", tint = palette.inkSecondary)
                     }
                 }
             }
@@ -235,7 +235,7 @@ private fun ShareOverlaySheet(
                         ) {
                             Icon(Icons.Outlined.CheckCircle, null, tint = palette.ok)
                             Text(
-                                text = "Sent to ${activeTransfer.peerName}",
+                                text = "sent to ${activeTransfer.peerName}",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.ink,
                             )
@@ -243,10 +243,10 @@ private fun ShareOverlaySheet(
                     } else {
                         Text(
                             text = when {
-                                isPreparing -> "Preparing files…"
+                                isPreparing -> "preparing files…"
                                 activeTransfer?.status == "waiting_trust" ->
-                                    "Approve on ${activeTransfer.peerName} to begin"
-                                else -> "Sending to ${activeTransfer?.peerName.orEmpty()}…"
+                                    "approve on ${activeTransfer.peerName} to begin"
+                                else -> "sending to ${activeTransfer?.peerName.orEmpty()}…"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.ink,
@@ -287,7 +287,7 @@ private fun ShareOverlaySheet(
                         contentColor = palette.prominentInk,
                     ),
                 ) {
-                    Text(if (activeTransfer?.status == "done") "Done" else "Continue in background")
+                    Text(if (activeTransfer?.status == "done") "done" else "continue in background")
                 }
             } else {
                 // Available devices on Wi-Fi — one tap immediately begins transfer!
@@ -310,12 +310,12 @@ private fun ShareOverlaySheet(
                         )
                         Column {
                             Text(
-                                text = "Looking for wet devices on Wi-Fi…",
+                                text = "looking for wet devices on wi-fi…",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.ink,
                             )
                             Text(
-                                text = "Make sure wet is running on the receiving device.",
+                                text = "make sure wet is running on the receiving device.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.inkSecondary,
                             )
@@ -342,7 +342,7 @@ private fun ShareOverlaySheet(
                                         scope.launch {
                                             val res = WetController.sendUris(context, dev.id, uris)
                                             res.onSuccess { id -> activeTransferId = id }
-                                            res.onFailure { e -> errorMsg = e.message ?: "Could not start transfer" }
+                                            res.onFailure { e -> errorMsg = e.message ?: "could not start transfer" }
                                         }
                                     }
                                     .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -374,7 +374,7 @@ private fun ShareOverlaySheet(
                                         color = palette.ink,
                                     )
                                     Text(
-                                        text = if (dev.trusted) "Tap to send immediately" else "Tap to connect & send",
+                                        text = if (dev.trusted) "tap to send immediately" else "tap to connect & send",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = palette.inkSecondary,
                                     )

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">wet</string>
-    <string name="app_tagline">Wi-Fi Environment Transfer</string>
+    <string name="app_tagline">fast, private wireless file transfer over your local wi-fi.</string>
 </resources>
