@@ -93,7 +93,7 @@ fn private_key_der(pem: &str) -> Result<PrivateKeyDer<'static>> {
         .ok_or_else(|| anyhow!("no private key found in PEM"))
 }
 
-pub fn server_config(mat: &CertMaterial) -> Result<ServerConfig> {
+pub fn server_config_with_alpn(mat: &CertMaterial, alpn: Vec<Vec<u8>>) -> Result<ServerConfig> {
     init_crypto();
     let certs = vec![CertificateDer::from(mat.cert_der.clone())];
     let key = private_key_der(&mat.key_pem).context("parse server private key")?;
@@ -101,8 +101,16 @@ pub fn server_config(mat: &CertMaterial) -> Result<ServerConfig> {
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_single_cert(certs, key)?;
-    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    cfg.alpn_protocols = alpn;
     Ok(cfg)
+}
+
+pub fn server_config(mat: &CertMaterial) -> Result<ServerConfig> {
+    server_config_with_alpn(mat, vec![b"http/1.1".to_vec()])
+}
+
+pub fn server_config_stream(mat: &CertMaterial) -> Result<ServerConfig> {
+    server_config_with_alpn(mat, vec![b"wet-stream-v3".to_vec()])
 }
 
 #[derive(Debug)]
@@ -160,7 +168,7 @@ impl ServerCertVerifier for PinnedVerifier {
     }
 }
 
-pub fn client_config_pinned(expected_fp: &str) -> Result<ClientConfig> {
+pub fn client_config_pinned_with_alpn(expected_fp: &str, alpn: Vec<Vec<u8>>) -> Result<ClientConfig> {
     init_crypto();
     let provider = Arc::new(default_provider());
     let verifier = Arc::new(PinnedVerifier {
@@ -173,8 +181,16 @@ pub fn client_config_pinned(expected_fp: &str) -> Result<ClientConfig> {
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
-    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    cfg.alpn_protocols = alpn;
     Ok(cfg)
+}
+
+pub fn client_config_pinned(expected_fp: &str) -> Result<ClientConfig> {
+    client_config_pinned_with_alpn(expected_fp, vec![b"http/1.1".to_vec()])
+}
+
+pub fn client_config_pinned_stream(expected_fp: &str) -> Result<ClientConfig> {
+    client_config_pinned_with_alpn(expected_fp, vec![b"wet-stream-v3".to_vec()])
 }
 
 pub fn client_config_capturing() -> Result<(ClientConfig, Arc<Mutex<Option<String>>>)> {

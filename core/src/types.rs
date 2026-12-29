@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u8 = 2;
+pub const PROTOCOL_VERSION: u8 = 3;
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_PORT: u16 = 48300;
 pub const DISCOVERY_PORT: u16 = 48321;
-/// Files <= 4 MiB take the fast single-request upload path.
+/// Files <= 4 MiB are sent as a single streamed chunk on the binary TLS data plane.
 pub const SINGLE_SHOT_MAX: u64 = 4 * 1024 * 1024;
-/// Chunk size for large files (> 4 MiB). 8 MiB saturates multi-gigabit Wi-Fi
-/// with minimal HTTP overhead while staying low-memory and cleanly resumable.
-pub const CHUNK_SIZE: u64 = 8 * 1024 * 1024;
+/// 4 MiB chunk size gives optimal parallelism across 4-6 raw TLS streams,
+/// tiny memory footprint (~2 MiB total), and fast resume granularity.
+pub const CHUNK_SIZE: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceInfo {
@@ -65,6 +65,14 @@ pub struct TransferView {
     pub skipped_files: u64,
     pub current_file: String,
     pub speed_bps: u64,
+    #[serde(default)]
+    pub avg_speed_bps: u64,
+    #[serde(default)]
+    pub max_speed_bps: u64,
+    #[serde(default)]
+    pub min_speed_bps: u64,
+    #[serde(default)]
+    pub duration_ms: u64,
     pub eta_secs: u64,
     pub destination_dir: String,
     #[serde(default)]
@@ -222,6 +230,7 @@ pub enum FileAction {
     Skip,
     Single,
     Chunked,
+    Stream,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,8 +247,21 @@ pub struct FilePlan {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OfferResponse {
     pub batch_id: String,
+    #[serde(default)]
+    pub data_port: u16,
     pub chunk_size: u64,
     pub files: Vec<FilePlan>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileCommit {
+    pub index: usize,
+    pub merkle_blake3: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommitBatchRequest {
+    pub files: Vec<FileCommit>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

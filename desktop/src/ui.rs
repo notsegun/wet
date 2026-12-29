@@ -8,7 +8,7 @@ use std::sync::Arc;
 use wet_core::{DeviceView, Engine, EngineEvent, EngineSnapshot, SettingsPatch, TransferView, TrustPromptView};
 
 use crate::autostart;
-use crate::format::{format_bytes, format_eta, format_speed, short_path};
+use crate::format::{format_bytes, format_eta, format_speed, format_transfer_stats, short_path};
 
 pub struct WetWindow {
     pub window: adw::ApplicationWindow,
@@ -840,27 +840,19 @@ impl WetWindow {
             card.append(&meta_row);
         } else {
             let detail = match tx.status.as_str() {
-                "done" => {
-                    if tx.skipped_files > 0 {
-                        format!(
-                            "{} · {} unchanged skipped",
-                            format_bytes(tx.total_bytes),
-                            tx.skipped_files
-                        )
-                    } else {
-                        format_bytes(tx.total_bytes)
-                    }
-                }
+                "done" => format_transfer_stats(tx),
                 "error" => tx.error.clone(),
                 _ => "cancelled".into(),
             };
             let detail_lbl = gtk::Label::new(Some(&detail));
             detail_lbl.set_halign(gtk::Align::Start);
-            detail_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            detail_lbl.set_wrap(true);
+            detail_lbl.set_xalign(0.0);
             if tx.status == "error" {
                 detail_lbl.add_css_class("wet-status-err");
             } else if tx.status == "done" {
                 detail_lbl.add_css_class("wet-status-ok");
+                detail_lbl.add_css_class("wet-mono");
             } else {
                 detail_lbl.add_css_class("wet-muted");
             }

@@ -4,25 +4,25 @@ interface Env {
 }
 
 const RELEASE = {
-  version: "2.0.3",
-  published_at: "2026-12-29T06:27:00Z",
-  notes: "consistent lowercase typography across web, fedora, and android.",
+  version: "2.1.0",
+  published_at: "2026-12-29T08:31:00Z",
+  notes: "wet stream v3 pipelined multi-stream tls 1.3 data plane, android zero-copy sending, and post-transfer speed telemetry.",
   assets: {
     android: {
-      filename: "wet-2.0.3.apk",
-      path: "/releases/wet-2.0.3.apk",
+      filename: "wet-2.1.0.apk",
+      path: "/releases/wet-2.1.0.apk",
       url: "https://wet.ntsn.run/download/android",
-      size: 11796977,
-      sha256: "608a1a24c467c2b08abd1f90fa0e197d057c8405f7e58da0be1a70a73370a270",
+      size: 11899377,
+      sha256: "94cbd2ded61a7ed3d554971af68283fa33b33973917d66f82a07428e69caf8c9",
       content_type: "application/vnd.android.package-archive",
     },
     linux: {
-      filename: "wet-2.0.3-linux-x86_64.tar.gz",
-      path: "/releases/wet-2.0.3-linux-x86_64.tar.gz",
+      filename: "wet-2.1.0-linux-x86_64.tar.gz",
+      path: "/releases/wet-2.1.0-linux-x86_64.tar.gz",
       url: "https://wet.ntsn.run/download/linux",
       install_script: "https://wet.ntsn.run/install.sh",
-      size: 4118548,
-      sha256: "5924e8c29d6da496bdb4b2c40ae05db2c21e0966ae5b9d021d59e34481e53974",
+      size: 4154244,
+      sha256: "094428b77edd9aed5ffdad821ad99b13fa4f6988ee0e492968c1f02b98327c06",
       content_type: "application/gzip",
     },
   },

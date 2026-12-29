@@ -6,6 +6,7 @@ pub mod hash;
 #[cfg(target_os = "android")]
 pub mod jni;
 pub mod server;
+pub mod stream;
 pub mod tls;
 pub mod transfer;
 pub mod trust;

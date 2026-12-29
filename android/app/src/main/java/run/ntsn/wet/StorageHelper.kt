@@ -253,16 +253,62 @@ object StorageHelper {
     }
 
     /**
+     * Resolve a content:// URI directly to its real filesystem path when All Files Access
+     * is granted, avoiding slow staging copies for large gallery videos and files.
+     */
+    fun resolveContentUriToPath(context: Context, uri: Uri): String? {
+        if (uri.scheme == "file") {
+            return uri.path?.takeIf { File(it).isFile && File(it).canRead() }
+        }
+        if (!hasAllFilesAccess()) return null
+
+        // 1. Primary external storage document URIs (Files app, file managers)
+        if (uri.authority == "com.android.externalstorage.documents") {
+            val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+            if (docId != null) {
+                val parts = docId.split(":", limit = 2)
+                if (parts.size == 2 && parts[0].equals("primary", ignoreCase = true)) {
+                    val f = File(Environment.getExternalStorageDirectory(), parts[1])
+                    if (f.isFile && f.canRead()) return f.absolutePath
+                }
+            }
+        }
+
+        // 2. MediaStore URIs (Gallery, Photos, Camera, Downloads)
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.MediaStore.MediaColumns.DATA),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+                    if (idx >= 0) {
+                        val p = cursor.getString(idx)
+                        if (!p.isNullOrBlank() && File(p).isFile && File(p).canRead()) {
+                            return p
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
      * Stage one or more shared/picked content:// URIs for transfer.
-     * Preserves original display names cleanly; cleans up staging after transfer ends.
+     * Uses direct zero-copy filesystem paths whenever readable, falling back to
+     * fast private staging only for virtual/scoped providers.
      */
     fun stageUris(context: Context, uris: List<Uri>): StagedBatch {
         val directPaths = mutableListOf<String>()
         val needStaging = mutableListOf<Uri>()
 
         for (uri in uris) {
-            val direct = if (uri.scheme == "file") uri.path else null
-            if (direct != null && File(direct).canRead()) {
+            val direct = resolveContentUriToPath(context, uri)
+            if (direct != null) {
                 directPaths.add(direct)
             } else {
                 needStaging.add(uri)

@@ -34,6 +34,41 @@ pub fn format_eta(secs: u64) -> String {
     }
 }
 
+pub fn format_duration(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{:.1}s", (ms.max(100) as f64) / 1000.0)
+    } else if ms < 60_000 {
+        format!("{:.1}s", (ms as f64) / 1000.0)
+    } else {
+        let secs = ms / 1000;
+        if secs < 3600 {
+            format!("{}m {}s", secs / 60, secs % 60)
+        } else {
+            format!("{}h {}m", secs / 3600, (secs % 3600) / 60)
+        }
+    }
+}
+
+pub fn format_transfer_stats(tx: &wet_core::TransferView) -> String {
+    let mut parts = vec![format_bytes(tx.total_bytes)];
+    if tx.duration_ms > 0 {
+        parts.push(format_duration(tx.duration_ms));
+    }
+    if tx.avg_speed_bps > 0 {
+        parts.push(format!("avg {}", format_speed(tx.avg_speed_bps)));
+    }
+    if tx.max_speed_bps > 0 && tx.max_speed_bps != tx.avg_speed_bps {
+        parts.push(format!("max {}", format_speed(tx.max_speed_bps)));
+    }
+    if tx.min_speed_bps > 0 && tx.min_speed_bps != tx.max_speed_bps {
+        parts.push(format!("min {}", format_speed(tx.min_speed_bps)));
+    }
+    if tx.skipped_files > 0 {
+        parts.push(format!("{} skipped", tx.skipped_files));
+    }
+    parts.join(" · ")
+}
+
 pub fn short_path(path: &str) -> String {
     if let Some(home) = dirs::home_dir() {
         let h = home.to_string_lossy();

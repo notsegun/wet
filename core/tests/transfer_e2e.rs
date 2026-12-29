@@ -100,6 +100,10 @@ async fn mutual_trust_and_bidirectional_transfers() {
     assert_eq!(view.status, "done", "error: {}", view.error);
     assert_eq!(view.files_done, 13);
     assert_eq!(view.skipped_files, 0);
+    assert!(view.duration_ms > 0);
+    assert!(view.avg_speed_bps > 0);
+    assert!(view.max_speed_bps >= view.avg_speed_bps);
+    assert!(view.min_speed_bps > 0 && view.min_speed_bps <= view.max_speed_bps);
 
     // Verify receiver B saved exact structure and exact contents
     assert_eq!(

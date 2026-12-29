@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="2.0.3"
-URL="https://wet.ntsn.run/download/linux?v=2.0.3"
-EXPECTED_SHA256="5924e8c29d6da496bdb4b2c40ae05db2c21e0966ae5b9d021d59e34481e53974"
+VERSION="2.1.0"
+URL="https://wet.ntsn.run/download/linux?v=2.1.0"
+EXPECTED_SHA256="094428b77edd9aed5ffdad821ad99b13fa4f6988ee0e492968c1f02b98327c06"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

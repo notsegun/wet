@@ -13,6 +13,7 @@ use crate::client::{self, PeerClient};
 use crate::config::{self, Paths, TrustedPeer};
 use crate::discovery::{self, DiscoveryHandle, Packet, PeerTable, SeenPeer};
 use crate::server::{self, ServerState};
+use crate::stream;
 use crate::tls;
 use crate::transfer::{self, TransferJob, TransferRegistry};
 use crate::trust::{compute_code, now_ms, random_hex, random_token, OutgoingTrust, TrustState};
@@ -31,6 +32,7 @@ pub struct Engine {
     pub state: Arc<ServerState>,
     discovery: Mutex<Option<DiscoveryHandle>>,
     server_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    data_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     client_cache: Mutex<HashMap<(String, String, u16), PeerClient>>,
     running: AtomicBool,
     rt: tokio::runtime::Handle,
@@ -82,6 +84,9 @@ impl Engine {
 
         let tls_cfg = tls::server_config(&cert)?;
         let (bound_port, server_task) = server::start(state.clone(), tls_cfg, cfg.port).await?;
+        let stream_tls = tls::server_config_stream(&cert)?;
+        let (data_port, data_task) =
+            stream::start_listener(state.clone(), stream_tls, bound_port.saturating_add(1)).await?;
         state.cleanup_stale_partials();
 
         let state_for_hello = state.clone();
@@ -120,6 +125,7 @@ impl Engine {
             state,
             discovery: Mutex::new(discovery),
             server_task: Mutex::new(Some(server_task)),
+            data_task: Mutex::new(Some(data_task)),
             client_cache: Mutex::new(HashMap::new()),
             running: AtomicBool::new(true),
             rt: tokio::runtime::Handle::current(),
@@ -127,8 +133,8 @@ impl Engine {
 
         engine.spawn_trusted_reconnect();
         info!(
-            "wet {} ready on port {} as {}",
-            APP_VERSION, bound_port, cfg.device_name
+            "wet {} ready on port {} (stream {}) as {}",
+            APP_VERSION, bound_port, data_port, cfg.device_name
         );
         Ok(engine)
     }
@@ -201,6 +207,9 @@ impl Engine {
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
         if let Some(task) = self.server_task.lock().take() {
+            task.abort();
+        }
+        if let Some(task) = self.data_task.lock().take() {
             task.abort();
         }
     }
@@ -591,8 +600,8 @@ impl Engine {
                 }
             }
 
-            let client = match engine.peer_client(&dev_id) {
-                Ok(c) => c,
+            let (client, peer_addr, cert_fp) = match engine.peer_route(&dev_id) {
+                Ok(v) => v,
                 Err(e) => {
                     job.finish("error", format!("{e:#}"));
                     engine.state.transfers.notify_finished(&job);
@@ -604,6 +613,8 @@ impl Engine {
                 engine.state.transfers.clone(),
                 job.clone(),
                 client,
+                peer_addr,
+                cert_fp,
                 local_paths,
             )
             .await;
@@ -632,7 +643,7 @@ impl Engine {
         self.state.transfers.clear_finished();
     }
 
-    fn peer_client(&self, device_id: &str) -> Result<PeerClient> {
+    fn peer_route(&self, device_id: &str) -> Result<(PeerClient, String, String)> {
         let peer = self
             .state
             .config
@@ -657,12 +668,12 @@ impl Engine {
         let key = (peer.cert_fp.clone(), addr.clone(), port);
         if let Some(cached) = self.client_cache.lock().get(&key).cloned() {
             if cached.token == peer.outgoing_token {
-                return Ok(cached);
+                return Ok((cached, addr, peer.cert_fp));
             }
         }
         let client = PeerClient::new(&peer.cert_fp, &addr, port, &peer.outgoing_token)?;
         self.client_cache.lock().insert(key, client.clone());
-        Ok(client)
+        Ok((client, addr, peer.cert_fp))
     }
 }
 

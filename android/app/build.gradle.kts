@@ -19,8 +19,8 @@ android {
         applicationId = "run.ntsn.wet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 203
-        versionName = "2.0.3"
+        versionCode = 210
+        versionName = "2.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

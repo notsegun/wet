@@ -40,6 +40,10 @@ data class TransferView(
     @SerializedName("skipped_files") val skippedFiles: Long = 0,
     @SerializedName("current_file") val currentFile: String = "",
     @SerializedName("speed_bps") val speedBps: Long = 0,
+    @SerializedName("avg_speed_bps") val avgSpeedBps: Long = 0,
+    @SerializedName("max_speed_bps") val maxSpeedBps: Long = 0,
+    @SerializedName("min_speed_bps") val minSpeedBps: Long = 0,
+    @SerializedName("duration_ms") val durationMs: Long = 0,
     @SerializedName("eta_secs") val etaSecs: Long = 0,
     @SerializedName("destination_dir") val destinationDir: String = "",
     @SerializedName("saved_paths") val savedPaths: List<String> = emptyList(),
@@ -133,6 +137,32 @@ object Formatters {
         secs < 60 -> "${secs}s left"
         secs < 3600 -> "${secs / 60}m ${secs % 60}s left"
         else -> "${secs / 3600}h ${(secs % 3600) / 60}m left"
+    }
+
+    fun duration(ms: Long): String {
+        if (ms <= 0) return ""
+        return when {
+            ms < 60_000 -> "%.1fs".format(ms.coerceAtLeast(100) / 1000.0)
+            else -> {
+                val secs = ms / 1000
+                if (secs < 3600) "${secs / 60}m ${secs % 60}s"
+                else "${secs / 3600}h ${(secs % 3600) / 60}m"
+            }
+        }
+    }
+
+    fun transferStats(tx: TransferView): String {
+        val parts = mutableListOf(bytes(tx.totalBytes))
+        if (tx.durationMs > 0) parts.add(duration(tx.durationMs))
+        if (tx.avgSpeedBps > 0) parts.add("avg ${speed(tx.avgSpeedBps)}")
+        if (tx.maxSpeedBps > 0 && tx.maxSpeedBps != tx.avgSpeedBps) {
+            parts.add("max ${speed(tx.maxSpeedBps)}")
+        }
+        if (tx.minSpeedBps > 0 && tx.minSpeedBps != tx.maxSpeedBps) {
+            parts.add("min ${speed(tx.minSpeedBps)}")
+        }
+        if (tx.skippedFiles > 0) parts.add("${tx.skippedFiles} skipped")
+        return parts.joinToString(" · ")
     }
 
     fun fileCount(n: Long): String = if (n == 1L) "1 file" else "$n files"

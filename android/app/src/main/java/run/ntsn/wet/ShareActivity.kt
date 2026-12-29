@@ -127,10 +127,10 @@ private fun ShareOverlaySheet(
         activeTransferId?.let { id -> snapshot.transfers.firstOrNull { it.id == id } }
     }
 
-    // Auto-close smoothly shortly after a fast transfer finishes!
+    // Auto-close smoothly after showing summary stats for a moment
     LaunchedEffect(activeTransfer?.status) {
         if (activeTransfer?.status == "done") {
-            delay(900)
+            delay(2600)
             onClose()
         }
     }
@@ -240,6 +240,12 @@ private fun ShareOverlaySheet(
                                 color = palette.ink,
                             )
                         }
+                        Text(
+                            text = Formatters.transferStats(activeTransfer),
+                            fontFamily = WetMonoFamily,
+                            fontSize = 11.5.sp,
+                            color = palette.inkSecondary,
+                        )
                     } else {
                         Text(
                             text = when {

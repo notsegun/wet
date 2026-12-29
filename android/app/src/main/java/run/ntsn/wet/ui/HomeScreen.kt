@@ -697,17 +697,15 @@ fun TransferCard(
             }
         } else {
             val detail = when (transfer.status) {
-                "done" -> if (transfer.skippedFiles > 0) {
-                    "${Formatters.bytes(transfer.totalBytes)} · ${transfer.skippedFiles} unchanged skipped"
-                } else {
-                    Formatters.bytes(transfer.totalBytes)
-                }
+                "done" -> Formatters.transferStats(transfer)
                 "error" -> transfer.error
                 else -> "cancelled"
             }
             Text(
                 text = detail,
-                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = if (transfer.status == "done") WetMonoFamily else UrwGothicFamily,
+                fontSize = if (transfer.status == "done") 11.5.sp else 13.5.sp,
+                lineHeight = 17.sp,
                 color = when (transfer.status) {
                     "done" -> palette.ok
                     "error" -> palette.danger

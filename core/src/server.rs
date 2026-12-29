@@ -1,19 +1,18 @@
-use anyhow::{anyhow, Context, Result};
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path as AxumPath, State};
+use anyhow::{Context, Result};
+use axum::extract::{ConnectInfo, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use bytes::Bytes;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tracing::{info, warn};
@@ -21,6 +20,7 @@ use tracing::{info, warn};
 use crate::config::{self, Config, Paths, TrustedPeer};
 use crate::discovery::{local_ipv4, PeerTable};
 use crate::hash;
+use crate::stream;
 use crate::tls::CertMaterial;
 use crate::transfer::{TransferJob, TransferRegistry};
 use crate::trust::{compute_code, now_ms, random_hex, valid_hex, IncomingTrust, TrustState};
@@ -36,30 +36,106 @@ struct PartialMeta {
     chunk_size: u64,
     chunk_count: u64,
     received: Vec<u64>,
+    #[serde(default)]
+    chunk_hashes: HashMap<u64, String>,
     updated_ms: u64,
 }
 
-struct IncomingFileState {
-    rel_path: String,
-    target_path: PathBuf,
-    size: u64,
-    chunk_size: u64,
-    chunk_count: u64,
-    part_path: PathBuf,
-    part_file: Mutex<Option<Arc<File>>>,
-    meta_path: PathBuf,
-    received: Mutex<Vec<bool>>,
-    quick_sig: String,
-    last_meta_ms: std::sync::atomic::AtomicU64,
+pub struct IncomingFileState {
+    pub rel_path: String,
+    pub target_path: PathBuf,
+    pub size: u64,
+    pub chunk_size: u64,
+    pub chunk_count: u64,
+    pub part_path: PathBuf,
+    pub part_file: Mutex<Option<Arc<File>>>,
+    pub meta_path: PathBuf,
+    pub received: Mutex<Vec<bool>>,
+    pub chunk_hashes: Mutex<Vec<Option<[u8; 32]>>>,
+    pub quick_sig: String,
+    pub last_meta_ms: AtomicU64,
 }
 
-struct IncomingBatch {
-    batch_id: String,
-    peer_id: String,
-    peer_name: String,
-    dest_dir: PathBuf,
-    job: Arc<TransferJob>,
-    files: HashMap<usize, Arc<IncomingFileState>>,
+impl IncomingFileState {
+    pub fn open_part_handle(&self) -> Result<Option<Arc<File>>> {
+        let mut guard = self.part_file.lock();
+        if let Some(f) = guard.as_ref() {
+            return Ok(Some(f.clone()));
+        }
+        if self.size == 0 {
+            return Ok(None);
+        }
+        let file = OpenOptions::new().write(true).open(&self.part_path)?;
+        let arc = Arc::new(file);
+        *guard = Some(arc.clone());
+        Ok(Some(arc))
+    }
+
+    pub fn mark_chunk_received(&self, chunk_idx: usize, blake3_hash: [u8; 32]) {
+        {
+            let mut r = self.received.lock();
+            if chunk_idx < r.len() {
+                r[chunk_idx] = true;
+            }
+        }
+        {
+            let mut h = self.chunk_hashes.lock();
+            if chunk_idx < h.len() {
+                h[chunk_idx] = Some(blake3_hash);
+            }
+        }
+        // Persist resume bitmap at most once per 500ms on a background thread
+        // so chunk streaming never stalls on metadata writes.
+        let now = now_ms();
+        let prev = self.last_meta_ms.load(Ordering::Relaxed);
+        if self.chunk_count > 1
+            && now.saturating_sub(prev) >= 500
+            && self
+                .last_meta_ms
+                .compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            let snap = self.build_meta_snapshot();
+            let meta_path = self.meta_path.clone();
+            tokio::task::spawn_blocking(move || write_partial_meta(&meta_path, &snap));
+        }
+    }
+
+    fn build_meta_snapshot(&self) -> PartialMeta {
+        let received: Vec<u64> = self
+            .received
+            .lock()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &done)| if done { Some(i as u64) } else { None })
+            .collect();
+        let chunk_hashes: HashMap<u64, String> = self
+            .chunk_hashes
+            .lock()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, opt)| opt.map(|b| (i as u64, hex::encode(b))))
+            .collect();
+        PartialMeta {
+            rel_path: self.rel_path.clone(),
+            size: self.size,
+            quick_sig: self.quick_sig.clone(),
+            chunk_size: self.chunk_size,
+            chunk_count: self.chunk_count,
+            received,
+            chunk_hashes,
+            updated_ms: now_ms(),
+        }
+    }
+}
+
+pub struct IncomingBatch {
+    pub batch_id: String,
+    pub peer_id: String,
+    pub peer_name: String,
+    pub dest_dir: PathBuf,
+    pub job: Arc<TransferJob>,
+    pub files: HashMap<usize, Arc<IncomingFileState>>,
 }
 
 pub struct ServerState {
@@ -71,6 +147,7 @@ pub struct ServerState {
     pub transfers: Arc<TransferRegistry>,
     pub events: broadcast::Sender<EngineEvent>,
     pub local_addr: RwLock<String>,
+    data_port: AtomicU16,
     batches: Mutex<HashMap<String, Arc<IncomingBatch>>>,
 }
 
@@ -96,8 +173,34 @@ impl ServerState {
             transfers,
             events,
             local_addr: RwLock::new(addr),
+            data_port: AtomicU16::new(0),
             batches: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn set_data_port(&self, port: u16) {
+        self.data_port.store(port, Ordering::Relaxed);
+    }
+
+    pub fn data_port(&self) -> u16 {
+        self.data_port.load(Ordering::Relaxed)
+    }
+
+    pub fn get_batch(&self, batch_id: &str) -> Option<Arc<IncomingBatch>> {
+        self.batches.lock().get(batch_id).cloned()
+    }
+
+    pub fn authenticate_token_digest(&self, digest: &[u8; 32]) -> Option<TrustedPeer> {
+        let cfg = self.config.read();
+        for peer in &cfg.peers {
+            if !peer.incoming_token.is_empty() {
+                let expected = stream::token_digest(&peer.incoming_token);
+                if constant_time_eq(&expected, digest) {
+                    return Some(peer.clone());
+                }
+            }
+        }
+        None
     }
 
     pub fn emit(&self, ev: EngineEvent) {
@@ -128,7 +231,6 @@ impl ServerState {
             .unwrap_or_else(|| self.paths.dir.join("received"))
     }
 
-    /// Clean up stale partial files older than 7 days in `.wet-partial/`.
     pub fn cleanup_stale_partials(&self) {
         let partial_dir = self.destination_dir().join(PARTIAL_DIR_NAME);
         let Ok(entries) = fs::read_dir(&partial_dir) else {
@@ -173,12 +275,6 @@ impl ApiError {
     fn not_found(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NOT_FOUND,
-            message: msg.into(),
-        }
-    }
-    fn conflict(msg: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::CONFLICT,
             message: msg.into(),
         }
     }
@@ -304,27 +400,11 @@ fn resume_key(rel_path: &str, size: u64, quick_sig: &str) -> String {
     hex::encode(&h.finalize()[..12])
 }
 
-fn persist_partial_meta(f: &IncomingFileState) {
-    let received: Vec<u64> = f
-        .received
-        .lock()
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, &done)| if done { Some(idx as u64) } else { None })
-        .collect();
-    let meta = PartialMeta {
-        rel_path: f.rel_path.clone(),
-        size: f.size,
-        quick_sig: f.quick_sig.clone(),
-        chunk_size: f.chunk_size,
-        chunk_count: f.chunk_count,
-        received,
-        updated_ms: now_ms(),
-    };
-    if let Ok(bytes) = serde_json::to_vec(&meta) {
-        let tmp = f.meta_path.with_extension("meta.tmp");
+fn write_partial_meta(meta_path: &Path, meta: &PartialMeta) {
+    if let Ok(bytes) = serde_json::to_vec(meta) {
+        let tmp = meta_path.with_extension("meta.tmp");
         if fs::write(&tmp, bytes).is_ok() {
-            let _ = fs::rename(&tmp, &f.meta_path);
+            let _ = fs::rename(&tmp, meta_path);
         }
     }
 }
@@ -368,7 +448,6 @@ async fn handle_trust_request(
         if incoming.len() >= 8 {
             return Err(ApiError::bad("too many pending trust requests"));
         }
-        // Replace stale pending request from the same device instead of blocking retries.
         if let Some(existing) = incoming
             .values()
             .find(|p| p.device_id == req.device_id && p.state == "pending")
@@ -485,7 +564,6 @@ async fn handle_offer(
     let partial_dir = dest_dir.join(PARTIAL_DIR_NAME);
     fs::create_dir_all(&partial_dir)?;
 
-    // Create offered subdirectories safely inside dest_dir.
     for dir in &req.directories {
         let rel = sanitize_rel_path(dir)?;
         let full = dest_dir.join(&rel);
@@ -503,24 +581,14 @@ async fn handle_offer(
         ensure_under(&dest_dir, &desired)?;
         total_bytes = total_bytes.saturating_add(f.size);
 
-        // Sensible duplicate detection: skip identical files without re-transferring!
+        // Skip identical existing files without re-transferring
         let mut skip = false;
         if desired.exists() && desired.is_file() {
             if let Ok(m) = fs::metadata(&desired) {
                 if m.len() == f.size {
                     if let Ok(existing_sig) = hash::quick_sig_sync(&desired, m.len()) {
                         if existing_sig.eq_ignore_ascii_case(&f.quick_sig) {
-                            if let Some(ref sender_b3) = f.blake3 {
-                                if let Ok(existing_b3) = hash::blake3_file_sync(&desired) {
-                                    if existing_b3.eq_ignore_ascii_case(sender_b3) {
-                                        skip = true;
-                                    }
-                                }
-                            } else {
-                                // Large file with identical size + head/tail 64KiB BLAKE3:
-                                // skip if exact full content matches; otherwise rename cleanly.
-                                skip = true;
-                            }
+                            skip = true;
                         }
                     }
                 }
@@ -550,56 +618,53 @@ async fn handle_offer(
         let part_path = partial_dir.join(format!("{key}.part"));
         let meta_path = partial_dir.join(format!("{key}.meta"));
 
-        if f.size <= SINGLE_SHOT_MAX {
-            file_states.insert(
-                f.index,
-                Arc::new(IncomingFileState {
-                    rel_path: f.rel_path.clone(),
-                    target_path,
-                    size: f.size,
-                    chunk_size: SINGLE_SHOT_MAX,
-                    chunk_count: if f.size == 0 { 0 } else { 1 },
-                    part_path,
-                    part_file: Mutex::new(None),
-                    meta_path,
-                    received: Mutex::new(vec![false]),
-                    quick_sig: f.quick_sig.clone(),
-                    last_meta_ms: std::sync::atomic::AtomicU64::new(0),
-                }),
-            );
-            plans.push(FilePlan {
-                index: f.index,
-                action: FileAction::Single,
-                target_rel_path,
-                chunk_size: SINGLE_SHOT_MAX,
-                chunk_count: 1,
-                received_chunks: Vec::new(),
-            });
+        let chunk_size = CHUNK_SIZE;
+        let chunk_count = if f.size == 0 {
+            0
         } else {
-            let chunk_size = CHUNK_SIZE;
-            let chunk_count = f.size.div_ceil(chunk_size);
-            let mut bitmap = vec![false; chunk_count as usize];
-            let mut received_chunks = Vec::new();
+            f.size.div_ceil(chunk_size)
+        };
+        let mut bitmap = vec![false; chunk_count as usize];
+        let mut hashes: Vec<Option<[u8; 32]>> = vec![None; chunk_count as usize];
+        let mut received_chunks = Vec::new();
 
-            // Check if a matching interrupted transfer exists to resume!
-            let resumed = if part_path.exists() && meta_path.exists() {
-                if let Ok(text) = fs::read_to_string(&meta_path) {
-                    if let Ok(meta) = serde_json::from_str::<PartialMeta>(&text) {
-                        if meta.size == f.size
-                            && meta.quick_sig == f.quick_sig
-                            && meta.chunk_size == chunk_size
-                            && meta.chunk_count == chunk_count
-                        {
-                            for &idx in &meta.received {
-                                if (idx as usize) < bitmap.len() {
+        // Check for matching interrupted transfer to resume
+        let resumed = if chunk_count > 0 && part_path.exists() && meta_path.exists() {
+            if let Ok(text) = fs::read_to_string(&meta_path) {
+                if let Ok(meta) = serde_json::from_str::<PartialMeta>(&text) {
+                    if meta.size == f.size
+                        && meta.quick_sig == f.quick_sig
+                        && meta.chunk_size == chunk_size
+                        && meta.chunk_count == chunk_count
+                    {
+                        let part_ro = File::open(&part_path).ok();
+                        for &idx in &meta.received {
+                            if (idx as usize) < bitmap.len() {
+                                let hash_bytes = meta
+                                    .chunk_hashes
+                                    .get(&idx)
+                                    .and_then(|hx| hex::decode(hx).ok())
+                                    .and_then(|v| <[u8; 32]>::try_from(v).ok())
+                                    .or_else(|| {
+                                        // Compute hash of resumed chunk if older meta omitted it
+                                        let pf = part_ro.as_ref()?;
+                                        let off = idx * chunk_size;
+                                        let len = std::cmp::min(
+                                            chunk_size,
+                                            f.size.saturating_sub(off),
+                                        ) as usize;
+                                        let mut buf = vec![0u8; len];
+                                        pf.read_exact_at(&mut buf, off).ok()?;
+                                        Some(*blake3::hash(&buf).as_bytes())
+                                    });
+                                if let Some(hb) = hash_bytes {
                                     bitmap[idx as usize] = true;
+                                    hashes[idx as usize] = Some(hb);
                                     received_chunks.push(idx);
                                 }
                             }
-                            true
-                        } else {
-                            false
                         }
+                        true
                     } else {
                         false
                     }
@@ -608,45 +673,52 @@ async fn handle_offer(
                 }
             } else {
                 false
-            };
+            }
+        } else {
+            false
+        };
 
-            let open_part = if !resumed {
-                let file = OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(true)
-                    .open(&part_path)?;
+        let open_part = if !resumed {
+            let file = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&part_path)?;
+            if f.size > 0 {
                 file.set_len(f.size)?;
-                file
-            } else {
-                OpenOptions::new().write(true).open(&part_path)?
-            };
+            }
+            Some(Arc::new(file))
+        } else {
+            Some(Arc::new(OpenOptions::new().write(true).open(&part_path)?))
+        };
 
-            let fstate = Arc::new(IncomingFileState {
-                rel_path: f.rel_path.clone(),
-                target_path,
-                size: f.size,
-                chunk_size,
-                chunk_count,
-                part_path,
-                part_file: Mutex::new(Some(Arc::new(open_part))),
-                meta_path,
-                received: Mutex::new(bitmap),
-                quick_sig: f.quick_sig.clone(),
-                last_meta_ms: std::sync::atomic::AtomicU64::new(now_ms()),
-            });
-            persist_partial_meta(&fstate);
-            file_states.insert(f.index, fstate);
-
-            plans.push(FilePlan {
-                index: f.index,
-                action: FileAction::Chunked,
-                target_rel_path,
-                chunk_size,
-                chunk_count,
-                received_chunks,
-            });
+        let fstate = Arc::new(IncomingFileState {
+            rel_path: f.rel_path.clone(),
+            target_path,
+            size: f.size,
+            chunk_size,
+            chunk_count,
+            part_path,
+            part_file: Mutex::new(open_part),
+            meta_path,
+            received: Mutex::new(bitmap),
+            chunk_hashes: Mutex::new(hashes),
+            quick_sig: f.quick_sig.clone(),
+            last_meta_ms: AtomicU64::new(now_ms()),
+        });
+        if chunk_count > 1 {
+            write_partial_meta(&fstate.meta_path, &fstate.build_meta_snapshot());
         }
+        file_states.insert(f.index, fstate);
+
+        plans.push(FilePlan {
+            index: f.index,
+            action: FileAction::Stream,
+            target_rel_path,
+            chunk_size,
+            chunk_count,
+            received_chunks,
+        });
     }
 
     let job = TransferJob::new(
@@ -659,19 +731,18 @@ async fn handle_offer(
     job.set_totals(total_bytes, req.files.len() as u64);
     job.set_status("running");
 
-    // Credit skipped & already-resumed bytes on receiver job too!
     for p in &plans {
         if p.action == FileAction::Skip {
             if let Some(offered) = req.files.iter().find(|f| f.index == p.index) {
-                job.add_bytes(offered.size);
+                job.add_credited_bytes(offered.size);
                 job.file_done(None, true);
             }
-        } else if p.action == FileAction::Chunked && !p.received_chunks.is_empty() {
+        } else if !p.received_chunks.is_empty() {
             if let Some(offered) = req.files.iter().find(|f| f.index == p.index) {
                 for &c in &p.received_chunks {
                     let off = c * p.chunk_size;
                     let len = std::cmp::min(p.chunk_size, offered.size.saturating_sub(off));
-                    job.add_bytes(len);
+                    job.add_credited_bytes(len);
                 }
             }
         }
@@ -692,264 +763,17 @@ async fn handle_offer(
 
     Ok(Json(OfferResponse {
         batch_id: req.batch_id,
+        data_port: state.data_port(),
         chunk_size: CHUNK_SIZE,
         files: plans,
     }))
 }
 
-async fn handle_upload_single(
-    State(state): State<Arc<ServerState>>,
-    headers: HeaderMap,
-    AxumPath((batch_id, file_index)): AxumPath<(String, usize)>,
-    body: Bytes,
-) -> Result<Json<CommitResponse>, ApiError> {
-    let peer = require_trusted_peer(&state, &headers)?;
-    let batch = state
-        .batches
-        .lock()
-        .get(&batch_id)
-        .cloned()
-        .ok_or_else(|| ApiError::not_found("transfer session not found"))?;
-    if batch.peer_id != peer.device_id {
-        return Err(ApiError::unauthorized());
-    }
-    if batch.job.cancelled() {
-        return Err(ApiError::conflict("transfer cancelled"));
-    }
-    let fstate = batch
-        .files
-        .get(&file_index)
-        .cloned()
-        .ok_or_else(|| ApiError::not_found("file index not found"))?;
-
-    if body.len() as u64 != fstate.size {
-        return Err(ApiError::bad("file size mismatch"));
-    }
-    let expected_hash = headers
-        .get("X-Wet-Blake3")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if expected_hash.is_empty() {
-        return Err(ApiError::bad("missing X-Wet-Blake3 header"));
-    }
-
-    batch.job.set_current(&fstate.rel_path);
-    let actual_hash = hash::blake3_bytes(&body);
-    if !actual_hash.eq_ignore_ascii_case(&expected_hash) {
-        return Err(ApiError::bad("integrity check failed"));
-    }
-
-    let part = fstate.part_path.clone();
-    let target = fstate.target_path.clone();
-    let data = body.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut f = File::create(&part)?;
-        f.write_all(&data)?;
-        drop(f);
-        fs::rename(&part, &target)?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))??;
-
-    let saved_str = fstate.target_path.to_string_lossy().into_owned();
-    batch.job.add_bytes(fstate.size);
-    batch.job.file_done(Some(saved_str.clone()), false);
-    state.emit(EngineEvent::FileSaved {
-        file: SavedFileEvent {
-            path: saved_str.clone(),
-            rel_path: fstate.rel_path.clone(),
-            size: fstate.size,
-            peer_name: batch.peer_name.clone(),
-            transfer_id: batch.batch_id.clone(),
-        },
-    });
-
-    Ok(Json(CommitResponse {
-        ok: true,
-        path: saved_str,
-        size: fstate.size,
-        blake3: actual_hash,
-    }))
-}
-
-async fn handle_upload_chunk(
-    State(state): State<Arc<ServerState>>,
-    headers: HeaderMap,
-    AxumPath((batch_id, file_index, chunk_idx)): AxumPath<(String, usize, u64)>,
-    body: Bytes,
-) -> Result<StatusCode, ApiError> {
-    let peer = require_trusted_peer(&state, &headers)?;
-    let batch = state
-        .batches
-        .lock()
-        .get(&batch_id)
-        .cloned()
-        .ok_or_else(|| ApiError::not_found("transfer session not found"))?;
-    if batch.peer_id != peer.device_id {
-        return Err(ApiError::unauthorized());
-    }
-    if batch.job.cancelled() {
-        return Err(ApiError::conflict("transfer cancelled"));
-    }
-    let fstate = batch
-        .files
-        .get(&file_index)
-        .cloned()
-        .ok_or_else(|| ApiError::not_found("file index not found"))?;
-    if chunk_idx >= fstate.chunk_count {
-        return Err(ApiError::bad("chunk index out of range"));
-    }
-
-    let offset = chunk_idx * fstate.chunk_size;
-    let expected_len = std::cmp::min(fstate.chunk_size, fstate.size.saturating_sub(offset));
-    if body.len() as u64 != expected_len {
-        return Err(ApiError::bad("chunk size mismatch"));
-    }
-
-    let expected_hash = headers
-        .get("X-Wet-Chunk-Blake3")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if expected_hash.is_empty() {
-        return Err(ApiError::bad("missing X-Wet-Chunk-Blake3 header"));
-    }
-
-    let part_handle = fstate.part_file.lock().clone();
-    let part_path = fstate.part_path.clone();
-    let data = body.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let h = hash::blake3_bytes(&data);
-        if !h.eq_ignore_ascii_case(&expected_hash) {
-            return Err(anyhow!("chunk integrity mismatch"));
-        }
-        if let Some(file) = part_handle {
-            file.write_all_at(&data, offset)?;
-        } else {
-            let file = OpenOptions::new().write(true).open(&part_path)?;
-            file.write_all_at(&data, offset)?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))??;
-
-    let newly_received = {
-        let mut r = fstate.received.lock();
-        let prev = r[chunk_idx as usize];
-        r[chunk_idx as usize] = true;
-        !prev
-    };
-    if newly_received {
-        batch.job.set_current(&fstate.rel_path);
-        batch.job.add_bytes(expected_len);
-    }
-    // Persist resume bitmap at most once per 400ms on a blocking thread so it never stalls chunk I/O.
-    let now = now_ms();
-    let prev_meta = fstate.last_meta_ms.load(std::sync::atomic::Ordering::Relaxed);
-    if now.saturating_sub(prev_meta) >= 400
-        && fstate
-            .last_meta_ms
-            .compare_exchange(
-                prev_meta,
-                now,
-                std::sync::atomic::Ordering::Relaxed,
-                std::sync::atomic::Ordering::Relaxed,
-            )
-            .is_ok()
-    {
-        let fs_clone = fstate.clone();
-        tokio::task::spawn_blocking(move || persist_partial_meta(&fs_clone));
-    }
-
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn handle_commit_file(
-    State(state): State<Arc<ServerState>>,
-    headers: HeaderMap,
-    AxumPath((batch_id, file_index)): AxumPath<(String, usize)>,
-    Json(req): Json<CommitRequest>,
-) -> Result<Json<CommitResponse>, ApiError> {
-    let peer = require_trusted_peer(&state, &headers)?;
-    let batch = state
-        .batches
-        .lock()
-        .get(&batch_id)
-        .cloned()
-        .ok_or_else(|| ApiError::not_found("transfer session not found"))?;
-    if batch.peer_id != peer.device_id {
-        return Err(ApiError::unauthorized());
-    }
-    let fstate = batch
-        .files
-        .get(&file_index)
-        .cloned()
-        .ok_or_else(|| ApiError::not_found("file index not found"))?;
-
-    if !fstate.received.lock().iter().all(|&b| b) {
-        return Err(ApiError::bad("file is missing chunks"));
-    }
-
-    batch.job.set_status("verifying");
-    state.transfers.notify_update();
-
-    // Release open write handle before final hash + atomic rename
-    fstate.part_file.lock().take();
-    let part = fstate.part_path.clone();
-    let meta = fstate.meta_path.clone();
-    let target = fstate.target_path.clone();
-    let expected = req.blake3.clone();
-
-    let verified_hash = tokio::task::spawn_blocking(move || -> Result<String> {
-        let actual = hash::blake3_file_sync(&part)?;
-        if !actual.eq_ignore_ascii_case(&expected) {
-            let _ = fs::remove_file(&part);
-            let _ = fs::remove_file(&meta);
-            return Err(anyhow!("file integrity check failed"));
-        }
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::rename(&part, &target)?;
-        let _ = fs::remove_file(&meta);
-        Ok(actual)
-    })
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))??;
-
-    let saved_str = fstate.target_path.to_string_lossy().into_owned();
-    batch.job.set_status("running");
-    batch.job.file_done(Some(saved_str.clone()), false);
-    state.emit(EngineEvent::FileSaved {
-        file: SavedFileEvent {
-            path: saved_str.clone(),
-            rel_path: fstate.rel_path.clone(),
-            size: fstate.size,
-            peer_name: batch.peer_name.clone(),
-            transfer_id: batch.batch_id.clone(),
-        },
-    });
-
-    Ok(Json(CommitResponse {
-        ok: true,
-        path: saved_str,
-        size: fstate.size,
-        blake3: verified_hash,
-    }))
-}
-
-async fn handle_complete_batch(
+async fn handle_commit_batch(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
     AxumPath(batch_id): AxumPath<String>,
+    Json(req): Json<CommitBatchRequest>,
 ) -> Result<StatusCode, ApiError> {
     let peer = require_trusted_peer(&state, &headers)?;
     let batch = state
@@ -960,6 +784,74 @@ async fn handle_complete_batch(
     if batch.peer_id != peer.device_id {
         return Err(ApiError::unauthorized());
     }
+
+    batch.job.set_status("verifying");
+    state.transfers.notify_update();
+
+    for fc in req.files {
+        let Some(fstate) = batch.files.get(&fc.index).cloned() else {
+            return Err(ApiError::not_found("file index not found"));
+        };
+        if !fstate.received.lock().iter().all(|&b| b) {
+            return Err(ApiError::bad(format!(
+                "missing chunks for {}",
+                fstate.rel_path
+            )));
+        }
+
+        // Instant O(chunks) Merkle verification — ZERO disk re-read!
+        let raw_hashes = {
+            let hashes_guard = fstate.chunk_hashes.lock();
+            let mut out = Vec::with_capacity(fstate.chunk_count as usize);
+            for opt in hashes_guard.iter() {
+                let Some(h) = opt else {
+                    return Err(ApiError::bad("missing chunk hash"));
+                };
+                out.push(*h);
+            }
+            out
+        };
+
+        let computed_merkle = hash::merkle_digest(fstate.size, fstate.chunk_size, &raw_hashes);
+        if !computed_merkle.eq_ignore_ascii_case(&fc.merkle_blake3) {
+            fstate.part_file.lock().take();
+            let _ = fs::remove_file(&fstate.part_path);
+            let _ = fs::remove_file(&fstate.meta_path);
+            return Err(ApiError::bad(format!(
+                "integrity mismatch for {}",
+                fstate.rel_path
+            )));
+        }
+
+        // Release handle and atomically move into destination!
+        fstate.part_file.lock().take();
+        let part = fstate.part_path.clone();
+        let meta = fstate.meta_path.clone();
+        let target = fstate.target_path.clone();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::rename(&part, &target)?;
+            let _ = fs::remove_file(&meta);
+            Ok(())
+        })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+
+        let saved_str = fstate.target_path.to_string_lossy().into_owned();
+        batch.job.file_done(Some(saved_str.clone()), false);
+        state.emit(EngineEvent::FileSaved {
+            file: SavedFileEvent {
+                path: saved_str,
+                rel_path: fstate.rel_path.clone(),
+                size: fstate.size,
+                peer_name: batch.peer_name.clone(),
+                transfer_id: batch.batch_id.clone(),
+            },
+        });
+    }
+
     if !batch.job.cancelled() {
         batch.job.finish("done", "");
         state.transfers.notify_finished(&batch.job);
@@ -979,7 +871,9 @@ async fn handle_cancel_batch(
             return Err(ApiError::unauthorized());
         }
         for fstate in batch.files.values() {
-            persist_partial_meta(fstate);
+            if fstate.chunk_count > 1 {
+                write_partial_meta(&fstate.meta_path, &fstate.build_meta_snapshot());
+            }
             fstate.part_file.lock().take();
         }
         batch.job.cancel();
@@ -990,25 +884,12 @@ async fn handle_cancel_batch(
 }
 
 pub fn build_router(state: Arc<ServerState>) -> Router {
-    let max_body = (CHUNK_SIZE as usize) + (512 * 1024);
     Router::new()
         .route("/v1/info", get(handle_info))
         .route("/v1/trust/request", post(handle_trust_request))
         .route("/v1/trust/status/{request_id}", get(handle_trust_status))
         .route("/v1/transfer/offer", post(handle_offer))
-        .route(
-            "/v1/transfer/{batch_id}/file/{index}",
-            put(handle_upload_single).layer(DefaultBodyLimit::max(max_body)),
-        )
-        .route(
-            "/v1/transfer/{batch_id}/file/{index}/chunk/{chunk_idx}",
-            put(handle_upload_chunk).layer(DefaultBodyLimit::max(max_body)),
-        )
-        .route(
-            "/v1/transfer/{batch_id}/file/{index}/commit",
-            post(handle_commit_file),
-        )
-        .route("/v1/transfer/{batch_id}/complete", post(handle_complete_batch))
+        .route("/v1/transfer/{batch_id}/commit", post(handle_commit_batch))
         .route("/v1/transfer/{batch_id}/cancel", post(handle_cancel_batch))
         .with_state(state)
 }

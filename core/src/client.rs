@@ -1,6 +1,5 @@
 use anyhow::{anyhow, Context, Result};
-use bytes::Bytes;
-use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH};
+use reqwest::header::AUTHORIZATION;
 use reqwest::Client;
 use std::time::Duration;
 
@@ -151,85 +150,16 @@ impl PeerClient {
         Ok(resp.json().await?)
     }
 
-    pub async fn upload_single(
+    pub async fn commit_batch(
         &self,
         batch_id: &str,
-        index: usize,
-        blake3: &str,
-        data: Bytes,
-    ) -> Result<CommitResponse> {
-        let len = data.len();
-        let resp = self
-            .http
-            .put(format!("{}/v1/transfer/{batch_id}/file/{index}", self.base))
-            .header(AUTHORIZATION, self.auth_header())
-            .header("X-Wet-Blake3", blake3)
-            .header(CONTENT_LENGTH, len.to_string())
-            .body(data)
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            return Err(read_err(resp).await);
-        }
-        Ok(resp.json().await?)
-    }
-
-    pub async fn upload_chunk(
-        &self,
-        batch_id: &str,
-        index: usize,
-        chunk_idx: u64,
-        chunk_blake3: &str,
-        data: Bytes,
+        req: &CommitBatchRequest,
     ) -> Result<()> {
-        let len = data.len();
         let resp = self
             .http
-            .put(format!(
-                "{}/v1/transfer/{batch_id}/file/{index}/chunk/{chunk_idx}",
-                self.base
-            ))
+            .post(format!("{}/v1/transfer/{batch_id}/commit", self.base))
             .header(AUTHORIZATION, self.auth_header())
-            .header("X-Wet-Chunk-Blake3", chunk_blake3)
-            .header(CONTENT_LENGTH, len.to_string())
-            .body(data)
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            return Err(read_err(resp).await);
-        }
-        Ok(())
-    }
-
-    pub async fn commit_file(
-        &self,
-        batch_id: &str,
-        index: usize,
-        blake3: &str,
-    ) -> Result<CommitResponse> {
-        let resp = self
-            .http
-            .post(format!(
-                "{}/v1/transfer/{batch_id}/file/{index}/commit",
-                self.base
-            ))
-            .header(AUTHORIZATION, self.auth_header())
-            .json(&CommitRequest {
-                blake3: blake3.to_string(),
-            })
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            return Err(read_err(resp).await);
-        }
-        Ok(resp.json().await?)
-    }
-
-    pub async fn complete_batch(&self, batch_id: &str) -> Result<()> {
-        let resp = self
-            .http
-            .post(format!("{}/v1/transfer/{batch_id}/complete", self.base))
-            .header(AUTHORIZATION, self.auth_header())
+            .json(req)
             .send()
             .await?;
         if !resp.status().is_success() {
