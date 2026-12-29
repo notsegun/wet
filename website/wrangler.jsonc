@@ -1,0 +1,23 @@
+{
+  "name": "wet",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "vars": {
+    "PUBLIC_ORIGIN": "https://wet.ntsn.run"
+  },
+  "routes": [
+    {
+      "pattern": "wet.ntsn.run",
+      "custom_domain": true
+    }
+  ],
+  "observability": { "enabled": true }
+}

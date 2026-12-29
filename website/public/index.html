@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>wet — Wi-Fi Environment Transfer</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/urw-gothic-demi.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/urw-gothic-book.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/styles.css?v=2" />
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <h1 class="wordmark" aria-label="wet">wet<span class="dot">.</span></h1>
+      <p class="tagline">Fast, private wireless file transfer over your local Wi-Fi.</p>
+    </header>
+
+    <section class="downloads" aria-label="Downloads">
+      <a class="card primary" href="/download/android?v=2.0.2">
+        <div class="card-top">
+          <span class="platform">Android</span>
+          <span class="badge">v2.0.2 · 11.3 MB</span>
+        </div>
+        <p class="desc">Android 8+ (arm64 &amp; x86_64). Native Share from Gallery and Files.</p>
+        <span class="cta">Download wet-2.0.2.apk →</span>
+      </a>
+
+      <a class="card" href="/download/linux">
+        <div class="card-top">
+          <span class="platform">Fedora Linux</span>
+          <span class="badge">tar.gz · 3.9 MB</span>
+        </div>
+        <p class="desc">Native GTK4 + Libadwaita app (x86_64) with drag-and-drop and background tray.</p>
+        <span class="cta">Download bundle →</span>
+      </a>
+    </section>
+
+    <section class="install-box" aria-label="Fedora quick install">
+      <div class="install-label">FEDORA QUICK INSTALL</div>
+      <div class="cmd-row">
+        <code id="install-cmd">curl -fsSL https://wet.ntsn.run/install.sh | sh</code>
+        <button id="copy-btn" type="button">Copy</button>
+      </div>
+    </section>
+
+    <footer class="meta">
+      <span>v2.0.2</span>
+      <span>·</span>
+      <span>No accounts · No cloud · Local Wi-Fi only</span>
+      <span>·</span>
+      <a href="/api/releases/latest">manifest</a>
+    </footer>
+  </main>
+
+  <script>
+    const btn = document.getElementById("copy-btn");
+    const cmd = document.getElementById("install-cmd");
+    if (btn && cmd) {
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(cmd.textContent || "");
+          btn.textContent = "Copied";
+          setTimeout(() => { btn.textContent = "Copy"; }, 1800);
+        } catch {}
+      });
+    }
+  </script>
+</body>
+</html>

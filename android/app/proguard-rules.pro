@@ -1,0 +1,6 @@
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class run.ntsn.wet.WetNative { *; }
+-keep class run.ntsn.wet.* { *; }
+-keepattributes *Annotation*
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keep class com.google.gson.** { *; }

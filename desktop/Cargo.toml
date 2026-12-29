@@ -1,0 +1,20 @@
+[package]
+name = "wet-desktop"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "wet"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+dirs = "6"
+gtk4 = { version = "0.11", features = ["v4_14"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ksni = { version = "0.4", features = ["tokio"] }
+libadwaita = { version = "0.9", features = ["v1_5"] }
+notify-rust = "4"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+wet-core = { path = "../core" }

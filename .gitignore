@@ -1,0 +1,27 @@
+# Rust
+/target
+
+# Website release artifacts & deps
+website/public/releases/
+website/node_modules/
+website/.wrangler/
+
+# Android build outputs
+android/.kotlin
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/keystore.properties
+android/app/src/main/jniLibs/**/*.so
+*.apk
+*.jks
+*.keystore
+
+# Logs & OS noise
+*.log
+.DS_Store
+.idea/
+*.iml
+.vscode/
+__pycache__/
