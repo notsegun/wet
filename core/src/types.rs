@@ -101,6 +101,8 @@ pub struct Settings {
     pub launch_at_login: bool,
     #[serde(default = "default_true")]
     pub notify_transfers: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     #[serde(default)]
     pub onboarding_done: bool,
     /// "system" | "light" | "dark"
@@ -126,6 +128,7 @@ impl Default for Settings {
             close_to_background: true,
             launch_at_login: false,
             notify_transfers: true,
+            auto_check_updates: true,
             onboarding_done: false,
             theme: default_theme(),
         }
@@ -141,6 +144,7 @@ pub struct SettingsPatch {
     pub close_to_background: Option<bool>,
     pub launch_at_login: Option<bool>,
     pub notify_transfers: Option<bool>,
+    pub auto_check_updates: Option<bool>,
     pub onboarding_done: Option<bool>,
     pub theme: Option<String>,
 }

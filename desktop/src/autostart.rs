@@ -39,6 +39,10 @@ pub fn open_folder(path: &str) {
     let _ = Command::new("xdg-open").arg(path).spawn();
 }
 
+pub fn open_url(url: &str) {
+    let _ = Command::new("xdg-open").arg(url).spawn();
+}
+
 /// Ensure bundled URW Gothic fonts are available to Fontconfig for this user
 /// so wet renders with the exact tde family typeface on Fedora without system installs.
 pub fn ensure_user_fonts() {

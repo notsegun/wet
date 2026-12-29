@@ -4,29 +4,36 @@ interface Env {
 }
 
 const RELEASE = {
-  version: "2.1.0",
-  published_at: "2026-12-29T08:31:00Z",
-  notes: "wet stream v3 pipelined multi-stream tls 1.3 data plane, android zero-copy sending, and post-transfer speed telemetry.",
+  version: "2.2.0",
+  version_code: 220,
+  published_at: "2026-12-29T15:36:00Z",
+  release_url: "https://github.com/notsegun/wet/releases/tag/v2.2.0",
+  notes: "in-app update system on fedora and android with automatic checks, sha-256 verification, one-click install, and seamless restart.",
   assets: {
     android: {
-      filename: "wet-2.1.0.apk",
-      path: "/releases/wet-2.1.0.apk",
-      url: "https://wet.ntsn.run/download/android",
-      size: 11899377,
-      sha256: "94cbd2ded61a7ed3d554971af68283fa33b33973917d66f82a07428e69caf8c9",
+      version_code: 220,
+      filename: "wet-2.2.0.apk",
+      path: "/releases/wet-2.2.0.apk",
+      url: "https://wet.ntsn.run/download/android?v=2.2.0",
+      size: 11932145,
+      sha256: "0cdef5d60bfff8910139cf3c70c3c9397d303a102bae5f1f37ab1528fdb90b14",
       content_type: "application/vnd.android.package-archive",
     },
     linux: {
-      filename: "wet-2.1.0-linux-x86_64.tar.gz",
-      path: "/releases/wet-2.1.0-linux-x86_64.tar.gz",
-      url: "https://wet.ntsn.run/download/linux",
+      filename: "wet-2.2.0-linux-x86_64.tar.gz",
+      path: "/releases/wet-2.2.0-linux-x86_64.tar.gz",
+      url: "https://wet.ntsn.run/download/linux?v=2.2.0",
       install_script: "https://wet.ntsn.run/install.sh",
-      size: 4154244,
-      sha256: "094428b77edd9aed5ffdad821ad99b13fa4f6988ee0e492968c1f02b98327c06",
+      size: 5320255,
+      sha256: "eca71c161050d3dd94dd1026534c7aa5e67fe17ecc174996b4b2039316329796",
       content_type: "application/gzip",
     },
   },
 } as const;
+
+const NO_CACHE_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+};
 
 const SECURITY_HEADERS: Record<string, string> = {
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
@@ -49,6 +56,34 @@ function json(data: unknown, status = 200, extra: Record<string, string> = {}): 
   });
 }
 
+function androidManifest() {
+  return {
+    version: RELEASE.version,
+    version_code: RELEASE.assets.android.version_code,
+    filename: RELEASE.assets.android.filename,
+    apk_url: RELEASE.assets.android.url,
+    sha256: RELEASE.assets.android.sha256,
+    size_bytes: RELEASE.assets.android.size,
+    published_at: RELEASE.published_at,
+    release_notes: RELEASE.notes,
+    release_url: RELEASE.release_url,
+  };
+}
+
+function linuxManifest() {
+  return {
+    version: RELEASE.version,
+    filename: RELEASE.assets.linux.filename,
+    download_url: RELEASE.assets.linux.url,
+    install_script: RELEASE.assets.linux.install_script,
+    sha256: RELEASE.assets.linux.sha256,
+    size_bytes: RELEASE.assets.linux.size,
+    published_at: RELEASE.published_at,
+    release_notes: RELEASE.notes,
+    release_url: RELEASE.release_url,
+  };
+}
+
 async function serveDownload(
   env: Env,
   request: Request,
@@ -62,7 +97,7 @@ async function serveDownload(
   });
   const res = await env.ASSETS.fetch(assetReq);
   if (!res.ok && res.status !== 206) {
-    return json({ error: "Release artifact unavailable" }, 404);
+    return json({ error: "release artifact unavailable" }, 404, NO_CACHE_HEADERS);
   }
   const headers = new Headers(res.headers);
   headers.set("Content-Type", asset.content_type);
@@ -83,21 +118,52 @@ export default {
     const path = url.pathname;
 
     if (path === "/api/health") {
-      return json({
-        ok: true,
-        service: "wet",
-        version: RELEASE.version,
-        now: new Date().toISOString(),
-      });
+      return json(
+        {
+          ok: true,
+          service: "wet",
+          version: RELEASE.version,
+          now: new Date().toISOString(),
+        },
+        200,
+        NO_CACHE_HEADERS,
+      );
     }
 
     if (path === "/api/releases/latest" || path === "/api/releases") {
       if (request.method !== "GET" && request.method !== "HEAD") {
-        return json({ error: "Method not allowed" }, 405);
+        return json({ error: "method not allowed" }, 405, NO_CACHE_HEADERS);
       }
       return request.method === "HEAD"
-        ? new Response(null, { status: 200, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } })
-        : json(RELEASE);
+        ? new Response(null, {
+            status: 200,
+            headers: { "Content-Type": "application/json", ...NO_CACHE_HEADERS, ...SECURITY_HEADERS },
+          })
+        : json(RELEASE, 200, NO_CACHE_HEADERS);
+    }
+
+    if (path === "/releases/android/latest.json") {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return json({ error: "method not allowed" }, 405, NO_CACHE_HEADERS);
+      }
+      return request.method === "HEAD"
+        ? new Response(null, {
+            status: 200,
+            headers: { "Content-Type": "application/json", ...NO_CACHE_HEADERS, ...SECURITY_HEADERS },
+          })
+        : json(androidManifest(), 200, NO_CACHE_HEADERS);
+    }
+
+    if (path === "/releases/linux/latest.json") {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return json({ error: "method not allowed" }, 405, NO_CACHE_HEADERS);
+      }
+      return request.method === "HEAD"
+        ? new Response(null, {
+            status: 200,
+            headers: { "Content-Type": "application/json", ...NO_CACHE_HEADERS, ...SECURITY_HEADERS },
+          })
+        : json(linuxManifest(), 200, NO_CACHE_HEADERS);
     }
 
     if (path === "/download/android" || path === "/download/apk") {

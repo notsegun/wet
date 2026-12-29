@@ -71,6 +71,7 @@ data class Settings(
     @SerializedName("close_to_background") val closeToBackground: Boolean = true,
     @SerializedName("launch_at_login") val launchAtLogin: Boolean = false,
     @SerializedName("notify_transfers") val notifyTransfers: Boolean = true,
+    @SerializedName("auto_check_updates") val autoCheckUpdates: Boolean = true,
     @SerializedName("onboarding_done") val onboardingDone: Boolean = false,
     val theme: String = "system",
 )
@@ -81,6 +82,7 @@ data class SettingsPatch(
     @SerializedName("preferred_device_id") val preferredDeviceId: String? = null,
     @SerializedName("clear_preferred_device") val clearPreferredDevice: Boolean? = null,
     @SerializedName("notify_transfers") val notifyTransfers: Boolean? = null,
+    @SerializedName("auto_check_updates") val autoCheckUpdates: Boolean? = null,
     @SerializedName("onboarding_done") val onboardingDone: Boolean? = null,
     val theme: String? = null,
 )

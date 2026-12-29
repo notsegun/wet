@@ -10,11 +10,24 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 dirs = "6"
+flate2 = "1"
+futures = "0.3"
 gtk4 = { version = "0.11", features = ["v4_14"] }
+hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
 ksni = { version = "0.4", features = ["tokio"] }
 libadwaita = { version = "0.9", features = ["v1_5"] }
 notify-rust = "4"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+parking_lot = "0.12"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "io-util"] }
 tracing = "0.1"
 wet-core = { path = "../core" }
+
+[dev-dependencies]
+axum = { version = "0.8", features = ["tokio", "http1"] }
+tempfile = "3"

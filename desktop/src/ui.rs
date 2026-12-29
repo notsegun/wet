@@ -3,18 +3,31 @@ use gtk4 as gtk;
 use gtk4::{gdk, gio, glib};
 use libadwaita as adw;
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use wet_core::{DeviceView, Engine, EngineEvent, EngineSnapshot, SettingsPatch, TransferView, TrustPromptView};
 
 use crate::autostart;
 use crate::format::{format_bytes, format_eta, format_speed, format_transfer_stats, short_path};
+use crate::updater::{
+    DesktopUpdater, UpdateErrorContext, UpdatePhase, UpdateState, DEFAULT_RELEASE_HISTORY_URL,
+};
+
+struct SettingsUpdateRefs {
+    row: glib::WeakRef<adw::ActionRow>,
+    btn: glib::WeakRef<gtk::Button>,
+}
 
 pub struct WetWindow {
     pub window: adw::ApplicationWindow,
     engine: Arc<Engine>,
+    updater: Arc<DesktopUpdater>,
     rt: tokio::runtime::Handle,
+    on_restart: Rc<dyn Fn(PathBuf)>,
     selected_device_id: Rc<RefCell<Option<String>>>,
+    update_pill_btn: gtk::Button,
+    update_box: gtk::Box,
     devices_box: gtk::Box,
     trust_box: gtk::Box,
     drop_frame: gtk::Box,
@@ -26,13 +39,17 @@ pub struct WetWindow {
     footer_dest_btn: gtk::Button,
     toast_overlay: adw::ToastOverlay,
     is_dragging: Rc<RefCell<bool>>,
+    notified_update_version: Rc<RefCell<Option<String>>>,
+    settings_update_refs: Rc<RefCell<Option<SettingsUpdateRefs>>>,
 }
 
 impl WetWindow {
     pub fn new(
         app: &adw::Application,
         engine: Arc<Engine>,
+        updater: Arc<DesktopUpdater>,
         rt: tokio::runtime::Handle,
+        on_restart: Rc<dyn Fn(PathBuf)>,
     ) -> Rc<Self> {
         let style_manager = adw::StyleManager::default();
         let initial = engine.snapshot();
@@ -78,6 +95,11 @@ impl WetWindow {
         status_pill.add_css_class("wet-status-pill");
         header.pack_end(&status_pill);
 
+        let update_pill_btn = gtk::Button::with_label("update");
+        update_pill_btn.add_css_class("wet-update-pill");
+        update_pill_btn.set_visible(false);
+        header.pack_end(&update_pill_btn);
+
         let settings_btn = gtk::Button::from_icon_name("emblem-system-symbolic");
         settings_btn.set_tooltip_text(Some("settings"));
         settings_btn.add_css_class("flat");
@@ -94,6 +116,11 @@ impl WetWindow {
         content.set_margin_bottom(18);
         content.set_margin_start(20);
         content.set_margin_end(20);
+
+        // 0. In-app update card container (hidden when up to date)
+        let update_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        update_box.set_visible(false);
+        content.append(&update_box);
 
         // 1. Trust prompt container (hidden when empty)
         let trust_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -222,8 +249,12 @@ impl WetWindow {
         let ui = Rc::new(Self {
             window,
             engine,
+            updater: updater.clone(),
             rt,
+            on_restart,
             selected_device_id: Rc::new(RefCell::new(initial.preferred_device_id.clone())),
+            update_pill_btn,
+            update_box,
             devices_box,
             trust_box,
             drop_frame,
@@ -235,6 +266,8 @@ impl WetWindow {
             footer_dest_btn,
             toast_overlay,
             is_dragging: Rc::new(RefCell::new(false)),
+            notified_update_version: Rc::new(RefCell::new(None)),
+            settings_update_refs: Rc::new(RefCell::new(None)),
         });
 
         ui.wire_interactions(
@@ -245,6 +278,7 @@ impl WetWindow {
             &clear_btn,
         );
         ui.render(&initial);
+        ui.render_update(&updater.state());
         ui
     }
 
@@ -284,6 +318,19 @@ impl WetWindow {
             let ui = self.clone();
             settings_btn.connect_clicked(move |_| {
                 ui.open_settings();
+            });
+        }
+
+        // Header update pill button
+        {
+            let ui = self.clone();
+            self.update_pill_btn.connect_clicked(move |_| {
+                let st = ui.updater.state();
+                if st.phase == UpdatePhase::ReadyToInstall {
+                    ui.confirm_and_install_update();
+                } else {
+                    ui.updater.reopen_banner();
+                }
             });
         }
 
@@ -503,6 +550,370 @@ impl WetWindow {
         let toast = adw::Toast::new(msg);
         toast.set_timeout(3);
         self.toast_overlay.add_toast(toast);
+    }
+
+    pub fn show_post_update_notice_if_any(self: &Rc<Self>) {
+        if self.updater.take_just_updated_from().is_some() {
+            let ver = self.updater.state().current_version;
+            self.show_toast(&format!("updated wet to v{ver}"));
+        } else if let Some(failed_ver) = self.updater.state().not_applied_version {
+            self.show_toast(&format!(
+                "update v{failed_ver} did not apply · check updates to retry"
+            ));
+        }
+    }
+
+    pub fn reopen_update_banner(self: &Rc<Self>) {
+        self.updater.reopen_banner();
+    }
+
+    pub fn trigger_manual_update_check(self: &Rc<Self>) {
+        let ui = self.clone();
+        let upd = self.updater.clone();
+        let rt = self.rt.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let res = rt.spawn(async move { upd.check_now(false).await }).await;
+            match res {
+                Ok(Ok(st)) => match st.phase {
+                    UpdatePhase::UpToDate => {
+                        ui.show_toast(&format!("wet v{} is up to date", st.current_version));
+                    }
+                    UpdatePhase::Available => {
+                        if let Some(rel) = st.release {
+                            ui.show_toast(&format!("wet v{} is available", rel.version));
+                        }
+                    }
+                    UpdatePhase::ReadyToInstall => {
+                        if let Some(rel) = st.release {
+                            ui.show_toast(&format!("wet v{} is ready to install", rel.version));
+                        }
+                    }
+                    _ => {}
+                },
+                Ok(Err(err)) => {
+                    ui.show_toast(&format!("update check failed: {err}"));
+                }
+                Err(_) => {}
+            }
+        });
+    }
+
+    fn start_update_download(self: &Rc<Self>) {
+        let upd = self.updater.clone();
+        let rt = self.rt.clone();
+        rt.spawn(async move {
+            let _ = upd.download_update().await;
+        });
+    }
+
+    fn confirm_and_install_update(self: &Rc<Self>) {
+        let st = self.updater.state();
+        let version = st
+            .release
+            .as_ref()
+            .map(|r| r.version.clone())
+            .unwrap_or_default();
+        let active = self.engine.snapshot().active_transfers;
+        if active > 0 {
+            let body = if version.is_empty() {
+                "active transfers will be interrupted. continue installing the update and restarting wet?"
+                    .to_string()
+            } else {
+                format!(
+                    "install wet v{version} and restart? {active} active transfer(s) will be interrupted."
+                )
+            };
+            let alert = adw::AlertDialog::builder()
+                .heading("install update and restart?")
+                .body(&body)
+                .build();
+            alert.add_response("cancel", "later");
+            alert.add_response("install", "install & restart");
+            alert.set_response_appearance("install", adw::ResponseAppearance::Suggested);
+            alert.set_default_response(Some("install"));
+            alert.set_close_response("cancel");
+            let ui = self.clone();
+            alert.connect_response(None, move |_, resp| {
+                if resp == "install" {
+                    ui.perform_install_and_restart();
+                }
+            });
+            alert.present(Some(&self.window));
+        } else {
+            self.perform_install_and_restart();
+        }
+    }
+
+    fn perform_install_and_restart(self: &Rc<Self>) {
+        match self.updater.install_staged(None) {
+            Ok(exe_path) => {
+                (self.on_restart)(exe_path);
+            }
+            Err(err) => {
+                self.show_toast(&format!("could not install update: {err}"));
+            }
+        }
+    }
+
+    pub fn handle_update_state(self: &Rc<Self>, st: &UpdateState) {
+        // Send a single desktop notification when a background check discovers a new version
+        // while the window is hidden.
+        if matches!(st.phase, UpdatePhase::Available | UpdatePhase::ReadyToInstall) {
+            if let Some(rel) = &st.release {
+                let should_notify = self.notified_update_version.borrow().as_deref()
+                    != Some(rel.version.as_str());
+                if should_notify {
+                    *self.notified_update_version.borrow_mut() = Some(rel.version.clone());
+                    if !self.window.is_visible() && self.engine.snapshot().settings.notify_transfers {
+                        let body = if st.phase == UpdatePhase::ReadyToInstall {
+                            format!("wet v{} is ready to install", rel.version)
+                        } else {
+                            format!("wet v{} is available · open wet to update", rel.version)
+                        };
+                        let _ = notify_rust::Notification::new()
+                            .summary("wet update available")
+                            .body(&body)
+                            .appname("wet")
+                            .show();
+                    }
+                }
+            }
+        }
+        self.render_update(st);
+    }
+
+    fn render_update(self: &Rc<Self>, st: &UpdateState) {
+        // 1. Header update pill
+        if st.should_show_header_badge() {
+            let label = match st.phase {
+                UpdatePhase::Available => st
+                    .release
+                    .as_ref()
+                    .map(|r| format!("update v{}", r.version))
+                    .unwrap_or_else(|| "update".into()),
+                UpdatePhase::Downloading => format!("updating {}%", st.download_percent()),
+                UpdatePhase::ReadyToInstall => "restart to update".into(),
+                UpdatePhase::Installing => "installing…".into(),
+                UpdatePhase::Error => "retry update".into(),
+                _ => "update".into(),
+            };
+            self.update_pill_btn.set_label(&label);
+            self.update_pill_btn
+                .set_sensitive(st.phase != UpdatePhase::Installing);
+            self.update_pill_btn.set_visible(true);
+        } else {
+            self.update_pill_btn.set_visible(false);
+        }
+
+        // 2. Inline update card
+        clear_box(&self.update_box);
+        if st.should_show_banner() {
+            self.update_box.append(&self.build_update_card(st));
+            self.update_box.set_visible(true);
+        } else {
+            self.update_box.set_visible(false);
+        }
+
+        // 3. Live Settings dialog updates row (if Settings is currently open)
+        let mut stale = false;
+        if let Some(refs) = self.settings_update_refs.borrow().as_ref() {
+            match (refs.row.upgrade(), refs.btn.upgrade()) {
+                (Some(row), Some(btn)) => {
+                    sync_settings_update_row(&row, &btn, st);
+                }
+                _ => {
+                    stale = true;
+                }
+            }
+        }
+        if stale {
+            *self.settings_update_refs.borrow_mut() = None;
+        }
+    }
+
+    fn build_update_card(self: &Rc<Self>, st: &UpdateState) -> gtk::Box {
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        card.add_css_class("wet-update-card");
+
+        let rel = st.release.as_ref();
+        let title_text = match st.phase {
+            UpdatePhase::Downloading => "downloading update",
+            UpdatePhase::ReadyToInstall => "ready to install",
+            UpdatePhase::Installing => "installing update…",
+            UpdatePhase::Error => "update failed",
+            _ => "update available",
+        };
+
+        let header_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let title_lbl = gtk::Label::new(Some(title_text));
+        title_lbl.add_css_class("wet-update-title");
+        title_lbl.set_halign(gtk::Align::Start);
+        title_lbl.set_hexpand(true);
+        header_row.append(&title_lbl);
+
+        if let Some(r) = rel {
+            let size_part = if r.size_bytes > 0 {
+                format!(" · {}", format_bytes(r.size_bytes))
+            } else {
+                String::new()
+            };
+            let ver_text = format!("v{} → v{}{}", st.current_version, r.version, size_part);
+            let ver_lbl = gtk::Label::new(Some(&ver_text));
+            ver_lbl.add_css_class("wet-muted");
+            ver_lbl.add_css_class("wet-mono");
+            header_row.append(&ver_lbl);
+        }
+        card.append(&header_row);
+
+        if let Some(notes) = rel.and_then(|r| r.release_notes.as_deref()) {
+            let notes_lbl = gtk::Label::new(Some(notes));
+            notes_lbl.add_css_class("wet-update-notes");
+            notes_lbl.set_wrap(true);
+            notes_lbl.set_xalign(0.0);
+            notes_lbl.set_halign(gtk::Align::Start);
+            card.append(&notes_lbl);
+        }
+
+        if st.phase == UpdatePhase::Downloading {
+            let pb = gtk::ProgressBar::new();
+            pb.add_css_class("wet-progress");
+            pb.set_fraction(st.download_fraction());
+            card.append(&pb);
+
+            let prog_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let left = gtk::Label::new(Some(&format!("downloading… {}%", st.download_percent())));
+            left.add_css_class("wet-muted");
+            left.set_halign(gtk::Align::Start);
+            left.set_hexpand(true);
+            let right_text = if st.total_bytes > 0 {
+                format!(
+                    "{} / {}",
+                    format_bytes(st.bytes_downloaded),
+                    format_bytes(st.total_bytes)
+                )
+            } else {
+                format_bytes(st.bytes_downloaded)
+            };
+            let right = gtk::Label::new(Some(&right_text));
+            right.add_css_class("wet-muted");
+            right.add_css_class("wet-mono");
+            prog_row.append(&left);
+            prog_row.append(&right);
+            card.append(&prog_row);
+        } else if st.phase == UpdatePhase::ReadyToInstall {
+            let v = rel.map(|r| r.version.as_str()).unwrap_or("");
+            let ready_lbl = gtk::Label::new(Some(&format!(
+                "wet v{v} is verified and ready. restart to finish updating."
+            )));
+            ready_lbl.add_css_class("wet-status-ok");
+            ready_lbl.set_wrap(true);
+            ready_lbl.set_xalign(0.0);
+            ready_lbl.set_halign(gtk::Align::Start);
+            card.append(&ready_lbl);
+        } else if let Some(err) = &st.error {
+            let err_lbl = gtk::Label::new(Some(err));
+            err_lbl.add_css_class("wet-status-err");
+            err_lbl.set_wrap(true);
+            err_lbl.set_xalign(0.0);
+            err_lbl.set_halign(gtk::Align::Start);
+            card.append(&err_lbl);
+        }
+
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        actions.set_halign(gtk::Align::End);
+
+        if let Some(url) = rel
+            .and_then(|r| r.release_url.clone())
+            .or_else(|| Some(DEFAULT_RELEASE_HISTORY_URL.to_string()))
+        {
+            let notes_btn = gtk::Button::with_label("release notes");
+            notes_btn.add_css_class("flat");
+            notes_btn.add_css_class("wet-muted");
+            notes_btn.set_hexpand(true);
+            notes_btn.set_halign(gtk::Align::Start);
+            notes_btn.connect_clicked(move |_| {
+                autostart::open_url(&url);
+            });
+            actions.append(&notes_btn);
+        }
+
+        match st.phase {
+            UpdatePhase::Available => {
+                let later = gtk::Button::with_label("later");
+                later.add_css_class("wet-secondary");
+                let upd = self.updater.clone();
+                later.connect_clicked(move |_| upd.dismiss_banner());
+
+                let dl = gtk::Button::with_label("download update");
+                dl.add_css_class("wet-primary");
+                let ui = self.clone();
+                dl.connect_clicked(move |_| ui.start_update_download());
+
+                actions.append(&later);
+                actions.append(&dl);
+            }
+            UpdatePhase::Downloading => {
+                let cancel = gtk::Button::with_label("cancel");
+                cancel.add_css_class("wet-secondary");
+                let upd = self.updater.clone();
+                cancel.connect_clicked(move |_| upd.cancel_download());
+
+                actions.append(&cancel);
+            }
+            UpdatePhase::ReadyToInstall => {
+                let later = gtk::Button::with_label("later");
+                later.add_css_class("wet-secondary");
+                let upd = self.updater.clone();
+                later.connect_clicked(move |_| upd.dismiss_banner());
+
+                let install = gtk::Button::with_label("install & restart");
+                install.add_css_class("wet-primary");
+                let ui = self.clone();
+                install.connect_clicked(move |_| ui.confirm_and_install_update());
+
+                actions.append(&later);
+                actions.append(&install);
+            }
+            UpdatePhase::Installing => {
+                let busy = gtk::Button::with_label("restarting…");
+                busy.add_css_class("wet-primary");
+                busy.set_sensitive(false);
+                actions.append(&busy);
+            }
+            UpdatePhase::Error => {
+                let dismiss = gtk::Button::with_label("dismiss");
+                dismiss.add_css_class("wet-secondary");
+                let upd = self.updater.clone();
+                dismiss.connect_clicked(move |_| upd.dismiss_banner());
+
+                let retry_label = if st.error_context == Some(UpdateErrorContext::Install)
+                    && st.staged_bundle_dir.is_some()
+                {
+                    "retry install"
+                } else {
+                    "try again"
+                };
+                let retry = gtk::Button::with_label(retry_label);
+                retry.add_css_class("wet-primary");
+                let ui = self.clone();
+                let retry_install = st.error_context == Some(UpdateErrorContext::Install)
+                    && st.staged_bundle_dir.is_some();
+                retry.connect_clicked(move |_| {
+                    if retry_install {
+                        ui.confirm_and_install_update();
+                    } else {
+                        ui.start_update_download();
+                    }
+                });
+
+                actions.append(&dismiss);
+                actions.append(&retry);
+            }
+            _ => {}
+        }
+
+        card.append(&actions);
+        card
     }
 
     pub fn render(self: &Rc<Self>, snap: &EngineSnapshot) {
@@ -1005,6 +1416,98 @@ impl WetWindow {
         bg_group.add(&notify_row);
         page.add(&bg_group);
 
+        // Updates group
+        let upd_state = self.updater.state();
+        let updates_group = adw::PreferencesGroup::builder().title("updates").build();
+
+        let update_row = adw::ActionRow::builder()
+            .title(&format!("wet v{}", upd_state.current_version))
+            .build();
+        let update_action_btn = gtk::Button::with_label("check now");
+        update_action_btn.set_valign(gtk::Align::Center);
+        sync_settings_update_row(&update_row, &update_action_btn, &upd_state);
+        {
+            let ui = self.clone();
+            let dlg_weak = dialog.downgrade();
+            update_action_btn.connect_clicked(move |_| {
+                let st = ui.updater.state();
+                match st.phase {
+                    UpdatePhase::Available => ui.start_update_download(),
+                    UpdatePhase::ReadyToInstall => {
+                        if let Some(d) = dlg_weak.upgrade() {
+                            d.close();
+                        }
+                        ui.confirm_and_install_update();
+                    }
+                    UpdatePhase::Downloading => ui.updater.cancel_download(),
+                    UpdatePhase::Error
+                        if st.error_context == Some(UpdateErrorContext::Install)
+                            && st.staged_bundle_dir.is_some() =>
+                    {
+                        if let Some(d) = dlg_weak.upgrade() {
+                            d.close();
+                        }
+                        ui.confirm_and_install_update();
+                    }
+                    UpdatePhase::Error
+                        if st.error_context == Some(UpdateErrorContext::Download)
+                            && st.release.is_some() =>
+                    {
+                        ui.start_update_download();
+                    }
+                    _ => ui.trigger_manual_update_check(),
+                }
+            });
+        }
+        update_row.add_suffix(&update_action_btn);
+        updates_group.add(&update_row);
+
+        *self.settings_update_refs.borrow_mut() = Some(SettingsUpdateRefs {
+            row: update_row.downgrade(),
+            btn: update_action_btn.downgrade(),
+        });
+
+        let auto_update_row = adw::SwitchRow::builder()
+            .title("check for updates automatically")
+            .subtitle("quietly check wet.ntsn.run on startup and in the background")
+            .active(snap.settings.auto_check_updates)
+            .build();
+        {
+            let engine = self.engine.clone();
+            auto_update_row.connect_active_notify(move |row| {
+                let _ = engine.update_settings(SettingsPatch {
+                    auto_check_updates: Some(row.is_active()),
+                    ..Default::default()
+                });
+            });
+        }
+        updates_group.add(&auto_update_row);
+
+        let notes_row = adw::ActionRow::builder()
+            .title("release notes")
+            .subtitle("view changelog on github")
+            .activatable(true)
+            .build();
+        let open_notes_btn = gtk::Button::from_icon_name("adw-external-link-symbolic");
+        open_notes_btn.add_css_class("flat");
+        open_notes_btn.set_valign(gtk::Align::Center);
+        let release_url = upd_state
+            .release
+            .as_ref()
+            .and_then(|r| r.release_url.clone())
+            .unwrap_or_else(|| DEFAULT_RELEASE_HISTORY_URL.to_string());
+        {
+            let url = release_url.clone();
+            open_notes_btn.connect_clicked(move |_| autostart::open_url(&url));
+        }
+        {
+            let url = release_url;
+            notes_row.connect_activated(move |_| autostart::open_url(&url));
+        }
+        notes_row.add_suffix(&open_notes_btn);
+        updates_group.add(&notes_row);
+        page.add(&updates_group);
+
         // Trusted devices group
         let trusted: Vec<DeviceView> = snap.devices.into_iter().filter(|d| d.trusted).collect();
         if !trusted.is_empty() {
@@ -1041,6 +1544,58 @@ impl WetWindow {
         dialog.add(&page);
         dialog.present(Some(&self.window));
     }
+}
+
+fn sync_settings_update_row(row: &adw::ActionRow, btn: &gtk::Button, st: &UpdateState) {
+    let subtitle = match st.phase {
+        UpdatePhase::Checking => "checking for updates…".into(),
+        UpdatePhase::UpToDate => "up to date".into(),
+        UpdatePhase::Available => {
+            if let Some(rel) = &st.release {
+                format!("v{} available · {}", rel.version, format_bytes(rel.size_bytes))
+            } else {
+                "update available".into()
+            }
+        }
+        UpdatePhase::Downloading => format!(
+            "downloading… {}% ({} / {})",
+            st.download_percent(),
+            format_bytes(st.bytes_downloaded),
+            format_bytes(st.total_bytes)
+        ),
+        UpdatePhase::ReadyToInstall => {
+            if let Some(rel) = &st.release {
+                format!("v{} verified and ready to install", rel.version)
+            } else {
+                "verified and ready to install".into()
+            }
+        }
+        UpdatePhase::Installing => "installing update and restarting…".into(),
+        UpdatePhase::Error => st
+            .error
+            .clone()
+            .unwrap_or_else(|| "could not check for updates".into()),
+        UpdatePhase::Idle => {
+            if let Some(v) = &st.not_applied_version {
+                format!("update v{v} did not apply")
+            } else {
+                "check wet.ntsn.run for new releases".into()
+            }
+        }
+    };
+    row.set_subtitle(&subtitle);
+
+    let (label, sensitive) = match st.phase {
+        UpdatePhase::Checking => ("checking…", false),
+        UpdatePhase::Available => ("download", true),
+        UpdatePhase::Downloading => ("cancel", true),
+        UpdatePhase::ReadyToInstall => ("install & restart", true),
+        UpdatePhase::Installing => ("restarting…", false),
+        UpdatePhase::Error => ("retry", true),
+        _ => ("check now", true),
+    };
+    btn.set_label(label);
+    btn.set_sensitive(sensitive);
 }
 
 fn clear_box(b: &gtk::Box) {

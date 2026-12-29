@@ -1,5 +1,6 @@
 package run.ntsn.wet.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -11,10 +12,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.*
@@ -30,12 +34,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import run.ntsn.wet.*
+import run.ntsn.wet.updates.AndroidUpdatePhase
+import run.ntsn.wet.updates.AndroidUpdateState
+import run.ntsn.wet.updates.UpdateManager
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     snapshot: EngineSnapshot,
     isPreparing: Boolean,
+    updateState: AndroidUpdateState = AndroidUpdateState(),
 ) {
     val context = LocalContext.current
     val palette = LocalWetPalette.current
@@ -127,6 +136,42 @@ fun HomeScreen(
                         fontSize = 26.sp,
                         color = palette.accent,
                     )
+                }
+
+                // Subtle update pill when a newer release is available / downloading / ready
+                if (updateState.hasActionableUpdate) {
+                    val pillText = when (updateState.phase) {
+                        AndroidUpdatePhase.DOWNLOADING -> "${(updateState.progress * 100f).roundToInt()}%"
+                        AndroidUpdatePhase.READY_TO_INSTALL,
+                        AndroidUpdatePhase.INSTALLING -> "install"
+                        AndroidUpdatePhase.PERMISSION_REQUIRED -> "allow"
+                        AndroidUpdatePhase.ERROR -> "retry"
+                        else -> "update"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.accentSoft)
+                            .border(1.dp, palette.accent.copy(alpha = 0.5f), CircleShape)
+                            .clickable { UpdateManager.openModal() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                        )
+                        Text(
+                            text = pillText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent,
+                            letterSpacing = 0.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
                 }
 
                 // Subtle live status pill
@@ -321,6 +366,7 @@ fun HomeScreen(
     if (showSettings) {
         SettingsBottomSheet(
             snapshot = snapshot,
+            updateState = updateState,
             onDismiss = { showSettings = false },
         )
     }
@@ -720,6 +766,7 @@ fun TransferCard(
 @Composable
 private fun SettingsBottomSheet(
     snapshot: EngineSnapshot,
+    updateState: AndroidUpdateState,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -747,6 +794,7 @@ private fun SettingsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -831,6 +879,156 @@ private fun SettingsBottomSheet(
                     onCheckedChange = {
                         WetController.updateSettings(SettingsPatch(notifyTransfers = it))
                     },
+                )
+            }
+
+            // Updates section
+            HorizontalDivider(color = palette.border)
+            Text("updates", style = MaterialTheme.typography.labelSmall, color = palette.inkMuted)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "wet v${updateState.current.version}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.ink,
+                    )
+                    val statusSubtitle = when (updateState.phase) {
+                        AndroidUpdatePhase.CHECKING -> "checking for updates…"
+                        AndroidUpdatePhase.UP_TO_DATE -> "up to date"
+                        AndroidUpdatePhase.AVAILABLE -> {
+                            val v = updateState.release?.version.orEmpty()
+                            "v$v available"
+                        }
+                        AndroidUpdatePhase.DOWNLOADING ->
+                            "downloading… ${(updateState.progress * 100f).roundToInt()}%"
+                        AndroidUpdatePhase.PERMISSION_REQUIRED -> "allow app installs to finish"
+                        AndroidUpdatePhase.READY_TO_INSTALL -> {
+                            val v = updateState.release?.version.orEmpty()
+                            "v$v ready to install"
+                        }
+                        AndroidUpdatePhase.INSTALLING -> "opening installer…"
+                        AndroidUpdatePhase.ERROR -> updateState.error ?: "could not check for updates"
+                        AndroidUpdatePhase.IDLE -> "check wet.ntsn.run for new releases"
+                    }
+                    Text(
+                        text = statusSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (updateState.phase == AndroidUpdatePhase.ERROR) {
+                            palette.danger
+                        } else if (updateState.phase == AndroidUpdatePhase.READY_TO_INSTALL) {
+                            palette.ok
+                        } else {
+                            palette.inkSecondary
+                        },
+                    )
+                }
+
+                val buttonLabel = when (updateState.phase) {
+                    AndroidUpdatePhase.CHECKING -> "checking…"
+                    AndroidUpdatePhase.AVAILABLE -> "update"
+                    AndroidUpdatePhase.DOWNLOADING -> "progress"
+                    AndroidUpdatePhase.PERMISSION_REQUIRED -> "allow"
+                    AndroidUpdatePhase.READY_TO_INSTALL -> "install"
+                    AndroidUpdatePhase.INSTALLING -> "opening…"
+                    AndroidUpdatePhase.ERROR -> "retry"
+                    else -> "check now"
+                }
+                val isPrimary = updateState.hasActionableUpdate
+                if (isPrimary) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            when (updateState.phase) {
+                                AndroidUpdatePhase.AVAILABLE -> UpdateManager.openModal()
+                                AndroidUpdatePhase.DOWNLOADING -> UpdateManager.openModal()
+                                AndroidUpdatePhase.PERMISSION_REQUIRED -> UpdateManager.openModal()
+                                AndroidUpdatePhase.READY_TO_INSTALL -> UpdateManager.installDownloadedApk(context)
+                                else -> UpdateManager.openModal()
+                            }
+                        },
+                        enabled = updateState.phase != AndroidUpdatePhase.INSTALLING,
+                        shape = RoundedCornerShape(9.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.prominentBg,
+                            contentColor = palette.prominentInk,
+                        ),
+                    ) {
+                        Text(buttonLabel)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            UpdateManager.checkForUpdateAsync(
+                                context,
+                                openModalOnAvailable = true,
+                                silent = false,
+                            )
+                        },
+                        enabled = updateState.phase != AndroidUpdatePhase.CHECKING,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, palette.borderStrong),
+                    ) {
+                        Text(buttonLabel, color = palette.ink)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "check for updates automatically",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.ink,
+                    )
+                    Text(
+                        "quietly check on startup",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary,
+                    )
+                }
+                Switch(
+                    checked = snapshot.settings.autoCheckUpdates,
+                    onCheckedChange = {
+                        WetController.updateSettings(SettingsPatch(autoCheckUpdates = it))
+                    },
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        val url = updateState.release?.releaseUrl ?: UpdateManager.DEFAULT_RELEASES_URL
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "release notes",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.inkSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = "open release notes",
+                    tint = palette.inkMuted,
+                    modifier = Modifier.size(16.dp),
                 )
             }
 

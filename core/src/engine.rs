@@ -525,6 +525,9 @@ impl Engine {
             if let Some(v) = patch.notify_transfers {
                 cfg.settings.notify_transfers = v;
             }
+            if let Some(v) = patch.auto_check_updates {
+                cfg.settings.auto_check_updates = v;
+            }
             if let Some(v) = patch.onboarding_done {
                 cfg.settings.onboarding_done = v;
             }

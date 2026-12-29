@@ -4,15 +4,20 @@ use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 use wet_core::Engine;
 
+use crate::updater::{DesktopUpdater, UpdatePhase};
+
 #[derive(Debug, Clone)]
 pub enum TrayAction {
     ShowWindow,
     OpenDestination,
+    CheckUpdates,
+    OpenUpdate,
     Quit,
 }
 
 struct WetTray {
     engine: Arc<Engine>,
+    updater: Arc<DesktopUpdater>,
     tx: UnboundedSender<TrayAction>,
     icon_pixmap: Vec<Icon>,
 }
@@ -53,9 +58,17 @@ impl Tray for WetTray {
 
     fn tool_tip(&self) -> ksni::ToolTip {
         let snap = self.engine.snapshot();
+        let upd = self.updater.state();
         let online = snap.devices.iter().filter(|d| d.online).count();
         let desc = if snap.active_transfers > 0 {
             format!("{} active transfer(s)", snap.active_transfers)
+        } else if upd.phase == UpdatePhase::ReadyToInstall {
+            let v = upd
+                .release
+                .as_ref()
+                .map(|r| r.version.as_str())
+                .unwrap_or("update");
+            format!("update v{v} ready to install")
         } else if online > 0 {
             format!("ready · {online} device(s) on wi-fi")
         } else {
@@ -75,7 +88,34 @@ impl Tray for WetTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let snap = self.engine.snapshot();
+        let upd = self.updater.state();
         let status_label = format!("save to {}", crate::format::short_path(&snap.destination_dir));
+
+        let (update_label, update_action) = match upd.phase {
+            UpdatePhase::ReadyToInstall => {
+                let v = upd
+                    .release
+                    .as_ref()
+                    .map(|r| format!("v{}", r.version))
+                    .unwrap_or_else(|| "update".into());
+                (format!("restart to install {v}"), TrayAction::OpenUpdate)
+            }
+            UpdatePhase::Available => {
+                let v = upd
+                    .release
+                    .as_ref()
+                    .map(|r| format!("v{}", r.version))
+                    .unwrap_or_else(|| "update".into());
+                (format!("update available ({v})"), TrayAction::OpenUpdate)
+            }
+            UpdatePhase::Downloading => (
+                format!("downloading update ({}%)", upd.download_percent()),
+                TrayAction::OpenUpdate,
+            ),
+            UpdatePhase::Checking => ("checking for updates…".into(), TrayAction::CheckUpdates),
+            _ => ("check for updates".into(), TrayAction::CheckUpdates),
+        };
+
         vec![
             MenuItem::Standard(StandardItem {
                 label: "open wet".into(),
@@ -91,6 +131,13 @@ impl Tray for WetTray {
                 }),
                 ..Default::default()
             }),
+            MenuItem::Standard(StandardItem {
+                label: update_label,
+                activate: Box::new(move |this: &mut Self, _| {
+                    let _ = this.tx.send(update_action.clone());
+                }),
+                ..Default::default()
+            }),
             MenuItem::Separator,
             MenuItem::Standard(StandardItem {
                 label: "quit wet".into(),
@@ -103,11 +150,17 @@ impl Tray for WetTray {
     }
 }
 
-pub fn spawn_tray(rt: &tokio::runtime::Handle, engine: Arc<Engine>, tx: UnboundedSender<TrayAction>) {
+pub fn spawn_tray(
+    rt: &tokio::runtime::Handle,
+    engine: Arc<Engine>,
+    updater: Arc<DesktopUpdater>,
+    tx: UnboundedSender<TrayAction>,
+) {
     let icon_pixmap = load_embedded_tray_icon();
     rt.spawn(async move {
         let tray = WetTray {
             engine,
+            updater,
             tx,
             icon_pixmap,
         };
